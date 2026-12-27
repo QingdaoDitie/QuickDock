@@ -1,74 +1,66 @@
-# QuickDock｜一碰，工具尽在手边
+<p align="center"><img src="QuickDock-Electron/build/QuickDock-Mint.png" alt="QuickDock" width="80"></p>
 
-QuickDock 是一款轻量的 Windows Dock。把鼠标移到屏幕底部即可打开常用程序和网页，也可以在 Dock 上查看天气、设备信息、QQ 音乐或 AI 额度。
+<h1 align="center">QuickDock</h1>
+
+<p align="center">把鼠标移到屏幕顶部，打开常用应用、查找工具，或切换正在播放的歌。</p>
 
 <p align="center">
-  <img src="docs/images/dock.png" alt="QuickDock 显示 QQ 音乐、额度圆环和常用快捷方式" width="640">
+  <a href="https://github.com/QingdaoDitie/QuickDock/releases/latest">下载 Windows x64 安装包</a> ·
+  <a href="#从旧版迁移">从旧版迁移</a> ·
+  <a href="QuickDock-Electron/README.md">使用手册</a> ·
+  <a href="CHANGELOG.md">更新记录</a> ·
+  <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-*界面使用示例曲目和额度数据。*
+<p align="center"><img src="docs/images/quickdock-2.png" alt="深色启动栏，左侧显示 CPU 和内存，中间是应用，右侧是工具、搜索、添加和设置"></p>
 
-## 下载与安装
+QuickDock 是一款常驻 Windows 托盘的桌面启动栏。常用程序放在第一排，偶尔才用的工具收在扳手按钮下面。离开启动栏后，它会自动收起。
 
-1. 从 [GitHub Releases](https://github.com/QingdaoDitie/QuickDock/releases/latest) 下载 Windows x64 ZIP。
-2. 使用 Windows 10 1809 或更高版本，或 Windows 11，并安装 [.NET 8 Desktop Runtime（x64）](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。
-3. 解压整个 ZIP，运行目录里的 **QuickDock.exe**。首次启动会打开「基础设置」。日常可以从系统托盘菜单进入设置或退出。
+## 第一次使用
 
-升级时先退出 QuickDock，再将新版 ZIP 解压覆盖旧目录。快捷方式和 Dock 设置保存在程序目录的 `config.json`，天气设置保存在 `widget-settings/weather.json`。发布包不会覆盖这些用户文件。
+1. 在 [Releases](https://github.com/QingdaoDitie/QuickDock/releases) 下载 `QuickDock-Setup-版本号-x64.exe`。安装包包含媒体组件所需的 .NET 运行时。当前版本未签名，请核对下载来源。
+2. 安装时可以选择创建桌面快捷方式和登录 Windows 时启动，两项默认关闭。可从开始菜单打开 QuickDock。
+3. 将桌面快捷方式拖到屏幕顶部中央，等启动栏展开后松开。也可以双击托盘图标，在「入口」中新增并保存。
+4. 打开「工具」扫描目录，勾选要显示的工具。点击启动栏的扳手即可展开第二排。
 
-## Dock 与小组件
+**首次安装的入口和工具列表为空。** 截图使用示例快捷方式。关闭管理窗口后程序仍在托盘运行，右键托盘图标可以完全退出。
 
-默认快捷方式包括 CMD、PowerShell（管理员）和 ChatGPT 网页。在「设置 → 快捷方式」可以添加程序、文件夹、网页和命令，也可以把桌面的 `.lnk` 拖到 Dock。工具集支持从指定目录扫描程序，并将工具组织在可展开的面板里。
+## 日常操作
 
-首次运行时，左侧默认显示天气，右侧显示 AI 额度。在「设置 → 基础」可以更换任一小组件。选到另一侧正在使用的组件时，两侧会自动交换。
-
-| 小组件 | 功能 |
+| 想做什么 | 在哪里操作 |
 | --- | --- |
-| 天气 | 查看当前天气、短临降水趋势和气象预警。在槽位旁的「设置」中选城市，并调整刷新频率和预警动画。 |
-| 设备信息 | 查看 CPU、内存及 GPU 利用率。 |
-| QQ 音乐 | 上一首、播放／暂停、下一首。当前歌名显示在按钮右边，悬停可查看完整歌名和歌手。 |
-| AI 额度 | 两个圆环显示短时和周额度的剩余百分比。悬停可看各来源的重置时间，点击可刷新。仅展示读取成功的来源。 |
-
-<p align="center">
-  <img src="docs/images/settings.png" alt="QuickDock 基础设置与左右小组件选择" width="860">
-</p>
-
-「普通模式」按热区触发。游戏模式会在检测到前台全屏游戏时暂停弹出，勿扰模式会暂停 Dock 和小组件弹窗。
-
-## 接入 QQ 音乐与 AI 额度
-
-- **QQ 音乐**。在 Windows 版 QQ 音乐中打开「显示系统媒体传输控制（SMTC）」，播放任意一首歌即可连接。QuickDock 使用 Windows 媒体会话读取当前曲目信息。[QQMusicMonitor](https://github.com/GotKiCry/QQMusicMonitor/blob/main/Project.md) · [Windows 媒体会话文档](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssession)
-- **Codex**。安装 Codex CLI 并用 ChatGPT 账号登录。QuickDock 会通过本地 Codex App Server 查询额度。自定义安装位置可通过环境变量 `QUICKDOCK_CODEX_PATH` 指向 `codex.exe`。[Codex App Server 文档](https://learn.chatgpt.com/docs/app-server)
-- **Claude Code**。使用 Claude Code 的状态栏命令传递订阅额度。收到模型响应后，符合条件的 Claude Code 会向状态栏提供额度快照。QuickDock 随后读取快照。[Claude Code 状态栏文档](https://code.claude.com/docs/en/statusline)
+| 打开程序、文件夹或网页 | 主栏最多放 32 个入口。拖动调整顺序，放大镜支持按名称和路径搜索 |
+| 添加新工具 | 重新扫描目录。原有工具按路径保留勾选、排序、自定义名称和图标，新工具默认关闭 |
+| 控制音乐 | 打开「设置 → Dock 栏入口」中的音乐组件。播放器通过 Windows 媒体会话提供封面、进度与控制，支持本地 LRC 歌词 |
+| 看天气 | 选择 Open-Meteo 或小米天气。两者支持七天预报和降雨变化提醒，小米天气另提供灾害预警 |
+| 查看系统负载与用量 | 查看 CPU、内存、GPU 和本机可用的 Codex、Claude 额度数据 |
+| 调整外观 | 四套主题均支持深浅模式，可调图标大小、透明度、悬停放大和唤出动画 |
 
 <details>
-<summary>配置 Claude Code 状态栏</summary>
+<summary>查看外观设置截图</summary>
 
-在 `%USERPROFILE%\.claude\settings.json` 中加入以下设置，将路径改为本机 QuickDock 安装目录。已有自定义状态栏时，可将相同的状态栏输入同时交给原命令和随包脚本。
-
-```json
-{
-  "statusLine": {
-    "type": "command",
-    "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:/Apps/QuickDock/Widgets/ClaudeQuotaStatusLine.ps1\""
-  }
-}
-```
-
-脚本只会把额度百分比和重置时间保存至 `%LOCALAPPDATA%\QuickDock\claude-quota.json`。重置时间过去后，QuickDock 会等待 Claude Code 的下一次快照。
+![QuickDock 2.0 外观设置与实时预览](docs/images/appearance-2.png)
 
 </details>
 
-## 从源码构建
+## 从旧版迁移
 
-在 Windows 上安装 .NET 8 SDK，并在仓库根目录执行：
+先退出旧版并备份原配置。安装新版时请选择独立目录，尤其不要覆盖旧版 ZIP 的解压目录。
 
-```powershell
-dotnet build QuickDock.sln -c Release
-```
+| 原来的版本 | 如何迁移 |
+| --- | --- |
+| 1.x WPF 公开版 | 保留旧目录的 `config.json`、`IconCache` 和 `widget-settings`。2.0 的一键导入仅识别 Electron 预览版，WPF 用户需在新版重新添加入口和扫描工具 |
+| Electron 预览版 | 打开「设置 → 系统与备份 → 导入旧版数据」，或双击安装目录的 `Import-Previous.cmd`。核对草稿后点保存 |
+| 2.x | 同一用户重装安装版会保留配置。更新前可从「系统与备份」导出 JSON，安装版支持检查、下载并重启更新 |
 
-编译输出位于 `QuickDock/bin/Release/net8.0-windows10.0.17763.0/`。公开源码含 Dock、组件接口和三个内置模块。天气作为独立 DLL 分发，发布包内已带 `Widgets/QuickDock.Weather.dll`。源码构建需要天气功能时，将该 DLL 放入输出目录的 `Widgets` 文件夹后重启程序。
+安装版将 SQLite 数据库放在 `%APPDATA%\QuickDock\installed\profile`，便携版和开发版分别使用 `portable` 和 `development`。右键托盘可打开当前配置目录。JSON 只含设置和路径，完整备份请退出后复制整个配置目录。
 
-## 许可证
+## 数据与联网
 
-公开源码采用 [MIT License](LICENSE)。天气模块以二进制形式随发布包分发。
+天气、音乐、在线歌词和额度默认关闭。天气查询会发送城市或位置参数。启用在线歌词后，如果找不到本地歌词，会向 LRCLIB 查询歌名和歌手。检查更新会访问 GitHub Releases。请勿公开包含本地路径和启动参数的配置、日志或数据库。
+
+## 代码与文档
+
+- [QuickDock-Electron](QuickDock-Electron/) 是 2.x 主程序，使用 Electron、Vue 3、TypeScript、SQLite 和 .NET 8 Windows 桥接组件。
+- [QuickDock](QuickDock/) 和 [QuickDock.WidgetContracts](QuickDock.WidgetContracts/) 保留旧版 WPF 源码。[1.2.1 使用说明](https://github.com/QingdaoDitie/QuickDock/blob/v1.2.1/README.md) 适用于旧版 ZIP。
+- [贡献指南](CONTRIBUTING.md) · [提交问题](https://github.com/QingdaoDitie/QuickDock/issues/new/choose) · [MIT 许可证](LICENSE)

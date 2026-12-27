@@ -20,3 +20,13 @@ target/
 output/playwright/
 /QuickDock.Weather.Private/
 widget-settings/
+
+
+.codex-attachments/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.backup.json
+imported-dock/
+tool-icons-v1/

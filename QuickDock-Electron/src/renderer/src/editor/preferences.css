@@ -1,0 +1,225 @@
+.preferences {
+  display: grid;
+  gap: 14px;
+  font-size: 14px;
+}
+.preferences .heading,
+.preferences .setting-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+.preferences .heading {
+  justify-content: space-between;
+}
+.preferences h2 {
+  font-size: 23px;
+  letter-spacing: 0.02em;
+  font-weight: 600;
+  margin: 0;
+  line-height: 38px;
+}
+.preferences .card {
+  background: var(--surfaceContainer);
+  border-radius: 20px;
+  padding: 9px 20px;
+}
+.preferences .card h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 8px 0 12px;
+  color: var(--onSurface);
+}
+.preferences .setting-line {
+  min-height: 51px;
+}
+.preferences .setting-line + .setting-line {
+  border-top: 1px solid color-mix(in srgb, var(--outlineVariant) 65%, transparent);
+}
+.preferences .setting-line > :last-child {
+  margin-left: auto;
+}
+.preferences .setting-line > svg,
+.preferences .accent {
+  color: var(--primary);
+}
+.preferences .setting-line small {
+  color: var(--onSurfaceVariant);
+  margin-left: 4px;
+  font-size: 11px;
+}
+.preferences .card p {
+  color: var(--onSurfaceVariant);
+  margin: 6px 0 10px;
+  line-height: 1.7;
+}
+.preferences .setting-line p {
+  margin: 2px 0;
+  font-size: 11px;
+}
+.preferences .segment {
+  display: inline-flex;
+  background: var(--surface);
+  border-radius: 24px;
+  padding: 3px;
+  gap: 2px;
+}
+.preferences .segment button {
+  padding: 6px 14px;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--onSurfaceVariant);
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+.preferences .segment button:hover:not(:disabled) {
+  background: var(--surfaceContainerHighest);
+  color: var(--onSurface);
+}
+.preferences .segment button[aria-pressed='true'],
+.preferences .segment button[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--primary);
+  color: var(--onPrimary);
+}
+.preferences .segment svg {
+  width: 15px;
+  height: 15px;
+}
+.preferences .palettes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.preferences .palettes button {
+  flex-direction: column;
+  border-radius: 14px;
+  color: var(--onSurface);
+  background: var(--surfaceContainerHigh);
+  gap: 6px;
+  font-size: 13px;
+  padding: 12px 4px 8px;
+  border: 2px solid transparent;
+}
+.preferences .palettes button:hover:not(:disabled) {
+  background: var(--surfaceContainerHighest);
+}
+.preferences .palettes button[aria-pressed='true'] {
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+.preferences .palettes i {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: conic-gradient(
+    from -90deg,
+    var(--primary) 0 50%,
+    var(--tertiary) 50% 75%,
+    var(--primaryContainer) 75% 100%
+  );
+}
+.preferences .palettes i svg {
+  background: var(--primary);
+  color: var(--onPrimary);
+  height: 21px;
+  width: 21px;
+  padding: 3px;
+  border-radius: 50%;
+  stroke-width: 3px;
+  box-shadow: 0 0 0 2px var(--surfaceContainerHigh);
+  position: absolute;
+  right: -4px;
+  bottom: 0;
+}
+.preferences .preview {
+  height: 80px;
+  margin: 14px 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 8% 120%, var(--primaryContainer), transparent 69%),
+    linear-gradient(130deg, var(--surfaceContainerHighest), var(--tertiaryContainer));
+}
+.preferences .preview div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  max-width: 96%;
+  background: rgb(from var(--surface) r g b / var(--preview-alpha));
+  border-radius: 15px;
+  box-shadow: 0 4px 16px #0002;
+}
+.preferences .preview img {
+  max-width: 12%;
+  object-fit: contain;
+  border-radius: 7px;
+}
+.preferences .preview svg {
+  width: 19px;
+  margin: 0 3px;
+}
+.preferences label {
+  cursor: pointer;
+}
+.editor input[type='checkbox'] {
+  appearance: none;
+  padding: 0;
+  position: relative;
+  width: 39px;
+  height: 23px;
+  flex: none;
+  margin: 0;
+  border-radius: 20px;
+  background: var(--surfaceContainerHighest);
+  border: 1px solid var(--outlineVariant);
+  cursor: pointer;
+  transition: background 0.16s;
+}
+.editor input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--onSurfaceVariant);
+  transition: transform 0.16s;
+}
+.editor input[type='checkbox']:checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.editor input[type='checkbox']:checked::after {
+  background: var(--onPrimary);
+  transform: translateX(16px);
+}
+.editor input[type='checkbox']:disabled {
+  cursor: not-allowed;
+}
+.preferences .city input,
+.preferences select {
+  border-radius: 12px;
+  padding: 9px 12px;
+}
+@media (max-width: 810px) {
+  .preferences .segment button {
+    padding-inline: 9px;
+  }
+  .preferences .card {
+    padding-inline: 14px;
+  }
+  .preferences .palettes {
+    gap: 6px;
+  }
+}
