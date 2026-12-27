@@ -18,6 +18,7 @@ const api: QuickDockAPI = {
   windowAction: (action) => ipcRenderer.invoke('qd:windowAction', action),
   onMaximized: (fn) => subscribe('maximized', fn),
   closeEditor: () => ipcRenderer.invoke('qd:closeEditor'),
+  setDraftDirty: (dirty) => ipcRenderer.invoke('qd:setDraftDirty', dirty),
   onSnapshot: (fn) => subscribe('snapshotChanged', fn),
   onMotion: (fn) => subscribe('motion', fn),
   onEditorMode: (fn) => subscribe('editorModeChanged', fn),

@@ -78,6 +78,13 @@ const {
   reload,
   cancel,
 } = useDraft()
+function escapeEditor(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.repeat || saving.value) return
+  if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))
+    return
+  event.preventDefault()
+  void cancel()
+}
 function revealAdvanced(event: Event) {
   const panel = event.currentTarget as HTMLDetailsElement
   if (panel.open) panel.scrollIntoView({ block: 'nearest' })
@@ -90,7 +97,7 @@ function revealAdvanced(event: Event) {
     @dragover.prevent
     @drop.prevent="dropFiles"
     @submit.prevent="save"
-    @keydown.esc.prevent="!saving && cancel()"
+    @keydown.esc="escapeEditor"
   >
     <div class="titlebar">
       <button type="button" title="最小化" @click="api.windowAction('minimize')"><Minus /></button>

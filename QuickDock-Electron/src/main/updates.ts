@@ -31,6 +31,9 @@ function updater() {
   }
   return client
 }
+export function installingUpdate() {
+  return state.stage === 'installing'
+}
 export async function update(action: unknown): Promise<UpdateState> {
   if (action === 'releases') {
     await shell.openExternal(releases)

@@ -1,6 +1,6 @@
 import { configureProfile } from './profile'
 import { writeFile } from 'node:fs/promises'
-import { app, dialog, type Tray } from 'electron'
+import { app, dialog, session, type Tray } from 'electron'
 import { join } from 'node:path'
 import { readImported } from './config/imported'
 import { ConfigStore } from './config/store'
@@ -8,6 +8,7 @@ import { layout, controller } from './dock/controller'
 import { registerIpc } from './ipc/register'
 import { createWindows } from './windows/factory'
 import { createTray } from './tray'
+import { installingUpdate } from './updates'
 import { errorText } from '../shared/model'
 
 let tray: Tray | undefined
@@ -18,6 +19,8 @@ let controls: ReturnType<typeof controller> | undefined
 let ipc: ReturnType<typeof registerIpc> | undefined
 
 async function start() {
+  session.defaultSession.setPermissionCheckHandler(() => false)
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   const store = new ConfigStore(join(app.getPath('userData'), 'profile'))
   const imported = await readImported(store.directory)
   const data = await store.load(imported.decorate)
@@ -105,7 +108,12 @@ else {
   app.on('window-all-closed', () => {
     if (!tray) app.quit()
   })
-  app.once('before-quit', () => {
+  app.on('before-quit', (event) => {
+    // Updates.vue already confirms discarding edits. Keep dirty state if installation fails.
+    if (windows && !windows.canCloseEditor(installingUpdate())) {
+      event.preventDefault()
+      return
+    }
     controls?.dispose()
     ipc?.dispose()
     tray?.destroy()

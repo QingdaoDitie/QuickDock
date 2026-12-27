@@ -94,6 +94,13 @@ export function useDraft() {
   const items = ref<Item[]>([]),
     selected = ref(''),
     revision = ref(0)
+  // Only persisted fields belong to the draft. Importing is an edit, not a new baseline.
+  const baseline = ref<string>()
+  const draft = computed(() => JSON.stringify([items.value, prefs.value]))
+  watch(
+    () => baseline.value !== undefined && draft.value !== baseline.value,
+    (dirty) => void api.setDraftDirty(dirty),
+  )
   const current = computed(() => items.value.find((x) => x.id === selected.value))
   const index = computed(() => items.value.findIndex((x) => x.id === selected.value))
   const icons = ref<Record<string, string>>({})
@@ -255,6 +262,7 @@ export function useDraft() {
     }
     saving.value = true
     try {
+      const submitted = draft.value
       const result = await api.save({
         revision: revision.value,
         items: validateDraft(items.value),
@@ -265,7 +273,11 @@ export function useDraft() {
         conflict.value = result.code === 'CONFLICT'
         return
       }
-      await api.closeEditor()
+      baseline.value = submitted
+      revision.value = result.value.revision
+      await nextTick()
+      if (draft.value === submitted) await api.closeEditor()
+      else message.value = '保存期间有新的修改，请再次保存'
     } catch (e) {
       message.value = errorText(e)
     } finally {
@@ -299,6 +311,7 @@ export function useDraft() {
     message.value = data.warning ?? ''
     selected.value = items.value[0]?.id ?? ''
     conflict.value = false
+    baseline.value = draft.value
     loaded.value = true
     items.value.forEach((item, i) => {
       if (i && !checks.value[item.id]) schedule(item)

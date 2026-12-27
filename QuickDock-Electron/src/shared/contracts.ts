@@ -133,6 +133,7 @@ export interface QuickDockAPI {
   windowAction(action: 'minimize' | 'toggleMaximize'): Promise<Result<null>>
   onMaximized(fn: (maximized: boolean) => void): Unsubscribe
   closeEditor(): Promise<Result<null>>
+  setDraftDirty(dirty: boolean): Promise<Result<null>>
   onSnapshot(fn: (s: Snapshot) => void): Unsubscribe
   onMotion(fn: (m: DockMotion) => void): Unsubscribe
   onToast(fn: (text: string) => void): Unsubscribe

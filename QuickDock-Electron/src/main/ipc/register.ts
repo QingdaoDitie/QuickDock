@@ -16,6 +16,7 @@ import type { ConfigStore } from '../config/store'
 import type { Snapshot } from '../../shared/contracts'
 import { normalizeItem, ok, fail, errorText, validId } from '../../shared/model'
 import { check, launch } from '../launch/launch'
+import { refreshChecks } from './refreshChecks'
 
 export function registerIpc(
   w: Windows,
@@ -62,19 +63,7 @@ export function registerIpc(
   function refresh() {
     if (refreshJob) return
     const source = snapshot
-    const queue = source.items.slice()
-    const worker = async () => {
-      while (queue.length && source === snapshot) {
-        const item = queue.shift()!
-        const result = await check(item)
-        if (source === snapshot) {
-          snapshot.checks[item.id] = result
-          publish()
-        }
-      }
-    }
-    refreshJob = Promise.all([worker(), worker()])
-      .then(() => {})
+    refreshJob = refreshChecks(source, check, () => source === snapshot, publish)
       .finally(() => {
         refreshJob = undefined
         if (source !== snapshot) refresh()
@@ -266,6 +255,11 @@ export function registerIpc(
       if (win.isMaximized()) win.unmaximize()
       else win.maximize()
     } else return fail('INVALID', '操作无效')
+    return ok(null)
+  })
+  handle('setDraftDirty', ['editor'], (value) => {
+    if (typeof value !== 'boolean') return fail('INVALID', '草稿状态无效')
+    w.setDraftDirty(value)
     return ok(null)
   })
   handle('closeEditor', ['editor'], () => {

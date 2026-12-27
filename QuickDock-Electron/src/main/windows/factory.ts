@@ -24,7 +24,23 @@ export function createWindows(editing: (active: boolean) => void) {
     visible = false,
     message = '',
     saving = false,
+    dirty = false,
     quitting = false
+  function canCloseEditor(discardConfirmed = false) {
+    if (saving) return false
+    const editor = windows.get('editor')
+    if (!editor || !dirty || discardConfirmed) return true
+    if (editor.isMinimized()) editor.restore()
+    return dialog.showMessageBoxSync(editor, {
+      type: 'warning',
+      message: '放弃未保存的修改？',
+      detail: '关闭后将丢失本次对入口、工具和设置的修改。',
+      buttons: ['继续编辑', '放弃修改'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    }) === 1
+  }
   let fade: NodeJS.Timeout | undefined, hideToast: NodeJS.Timeout | undefined
   function send(role: Role, event: string, value: unknown) {
     const w = windows.get(role)
@@ -66,10 +82,11 @@ export function createWindows(editing: (active: boolean) => void) {
       if (!w.isDestroyed()) w.destroy()
     })
     w.on('close', (e) => {
-      if (editor && saving && !quitting) e.preventDefault()
+      if (editor && !quitting && !canCloseEditor()) e.preventDefault()
     })
     w.on('closed', () => {
       windows.delete(role)
+      if (editor) dirty = false
       ready.delete(role)
       if (editor && !quitting) editing(false)
     })
@@ -151,6 +168,10 @@ export function createWindows(editing: (active: boolean) => void) {
     start: () => make('dock'),
     relocate: () => windows.get('dock')?.setBounds(bounds()),
     editor: () => windows.get('editor'),
+    canCloseEditor,
+    setDraftDirty(value: boolean) {
+      dirty = value
+    },
     mode: () => mode,
     saving: (value: boolean) => {
       saving = value
