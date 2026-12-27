@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { defaults, validatePrefs } from '../src/shared/prefs'
 import { parseXiaomi, xiaomiCity } from '../src/main/widgets/xiaomi'
-import { presets, selected } from '../src/renderer/src/editor/presets'
+import { presets, selected, levels, detail } from '../src/renderer/src/editor/presets'
 import { themes, themeVars } from '../src/renderer/src/theme'
 
 test('旧配置保留自定义参数，选择档位时只更新这一组', () => {
@@ -18,6 +18,20 @@ test('旧配置保留自定义参数，选择档位时只更新这一组', () =>
   }
   assert.throws(() => validatePrefs({ ...p, theme: 'unknown' }))
   assert.throws(() => validatePrefs({ ...p, weatherSource: 'invalid' }))
+})
+test('原值在同一排中可选，切换后可精确恢复保存参数', () => {
+  const saved = { ...defaults, delay: 435, showMs: 175, hideMs: 185, size: 37 }
+  for (const [key, preset] of Object.entries(presets)) {
+    const choices = levels(key, saved)
+    assert.equal(choices.options.length, preset.options.length)
+    assert.equal(selected(saved, choices), choices.original)
+    const changed = { ...saved, ...choices.options[(choices.original + 1) % choices.options.length][1] }
+    Object.assign(changed, choices.options[choices.original][1])
+    assert.deepEqual(changed, saved)
+  }
+  assert.equal(detail(saved, 'delay'), '435 ms')
+  assert.match(detail(saved, 'animation'), /175 \/ 185 ms/)
+  assert.equal(levels('density', defaults).original, 1)
 })
 test('整套主题在深浅两种模式下主文字和按钮均有足够对比度', () => {
   function luminance(hex: string) {

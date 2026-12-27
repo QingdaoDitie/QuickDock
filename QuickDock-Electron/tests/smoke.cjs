@@ -74,7 +74,77 @@ const run = async () => {
     results[name] = await exec(
       "({height:innerHeight,content:document.querySelector('section')?.offsetHeight,count:document.querySelectorAll('section button').length,hasData:!!document.querySelector('section .days, section progress, section .song, section .tile')})",
     )
+    if (name === 'music') {
+      assert.ok(await exec("!!document.querySelector('.music .player .song')"))
+      assert.ok(await exec(`Array.from(document.querySelectorAll('header .utility')).every(button => {
+        const svg = button.querySelector('svg')
+        if (!svg || button.innerText.trim() || !button.title) return false
+        const icon = svg.getBoundingClientRect(), box = button.getBoundingClientRect()
+        return Math.abs(icon.top + icon.height / 2 - box.top - box.height / 2) < 1
+      })`))
+      assert.deepEqual(
+        await exec("Array.from(document.querySelectorAll('header .utility'),b=>b.getAttribute('aria-label'))"),
+        ['音乐', '工具', '设置'],
+      )
+    }
+    if (name === 'quota') assert.ok(await exec("!!document.querySelector('.quota .account')"))
     await save(dock, name)
+    if (name === 'music') {
+      const media = {
+        connected: true,
+        source: '测试播放器',
+        sources: 2,
+        playing: false,
+        title: '试播',
+        artist: '示例',
+        duration: 180,
+        lyrics: [
+          { time: 0, text: '第一句' },
+          { time: 3, text: '第二句与较长的歌词应该在状态栏中完整滚动显示' },
+        ],
+      }
+      // Keep periodic live media samples from overwriting the mock during assertions.
+      const wc = dock.webContents
+      const send = wc.send
+      const fixture = (channel, value) => send.call(wc, channel, value)
+      wc.send = function(channel, ...args) {
+        if (channel !== 'qd:widgets') return send.call(this, channel, ...args)
+      }
+      try {
+        for (const position of [0, 4]) {
+          fixture('qd:widgets', { media: { ...media, position } })
+          await sleep(60)
+          assert.equal(
+            await exec("document.querySelector('.line b')?.textContent"),
+            media.lyrics[+!!position].text,
+          )
+        }
+        assert.ok(
+          await exec(
+            "!!document.querySelector('.line b.scrolling') && !!document.querySelector('.source button')",
+          ),
+        )
+        assert.equal(await exec("document.querySelector('.timeline input').disabled"), true)
+        fixture('qd:widgets', {
+          media: { ...media, position: 0, canSeek: true, trackId: 'test' },
+        })
+        await sleep(50)
+        assert.equal(
+          await exec(
+            `(()=>{const el=document.querySelector('.timeline input');el.value=90;el.dispatchEvent(new Event('input'));return el.disabled})()`,
+          ),
+          false,
+        )
+        await sleep(50)
+        assert.ok(await exec("document.querySelector('.timeline').innerText.includes('1:30')"))
+        await exec("document.querySelector('.timeline input').dispatchEvent(new Event('pointercancel'))")
+        results.syncedLyrics = true
+      } finally {
+        wc.send = send
+      }
+      // Let the next real sample restore all widget data before checking quota.
+      await sleep(2650)
+    }
     if (name === 'tools') {
       assert.ok(results.tools.count > 1)
       const first = await exec("document.querySelector('.tools .tile').title")
@@ -110,19 +180,22 @@ const run = async () => {
   assert.equal(results.search, results.items + results.tools.count)
   await edit("document.querySelectorAll('.tabs button')[0].click()")
   await sleep(150)
-  assert.equal(await edit("document.querySelector('.advanced').open"),false)
+  assert.equal(await edit("document.querySelector('.advanced').open"), false)
   await edit("document.querySelector('.advanced summary').click()")
   await sleep(120)
-  assert.equal(await edit("getComputedStyle(document.querySelector('.advanced input')).appearance"),'none')
+  assert.equal(
+    await edit("getComputedStyle(document.querySelector('.advanced input')).appearance"),
+    'none',
+  )
   await edit("document.querySelector('.advanced input').click()")
   await sleep(80)
-  assert.equal(await edit("document.querySelectorAll('.advanced input')[1].disabled"),true)
+  assert.equal(await edit("document.querySelectorAll('.advanced input')[1].disabled"), true)
   await edit("document.querySelector('.advanced input').click()")
   await sleep(100)
-  await save(editor,'advanced')
+  await save(editor, 'advanced')
   await edit("document.querySelectorAll('nav button')[1].click()")
   await sleep(80)
-  assert.equal(await edit("document.querySelector('.advanced').open"),false)
+  assert.equal(await edit("document.querySelector('.advanced').open"), false)
   assert.equal(await edit("document.querySelector('.actions button:nth-child(3)').disabled"), false)
   await edit("document.querySelector('.actions button:nth-child(3)').click()")
   await sleep(150)
@@ -147,6 +220,9 @@ const run = async () => {
   assert.ok(original.every((n, i) => enhanced[i] >= n))
   await clickSetting('[data-theme=iris]')
   await clickSetting('.heading .segment button:first-child')
+  assert.ok(await edit("!!document.querySelector('[data-level=density] [aria-pressed=true] .original')"))
+  await clickSetting('[data-level=density] button:first-child')
+  assert.ok(await edit("document.querySelector('.level p').innerText.includes('26 px')"))
   await clickSetting('[data-level=density] button:last-child')
   await save(editor, 'light')
   await clickSetting('[data-group=motion]')

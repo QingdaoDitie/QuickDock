@@ -4,7 +4,7 @@ files:
   - out/**/*
   - "!out/native/**"
 extraResources:
-  - from: build/icon.ico
+  - from: build/QuickDock-Mint.ico
     to: icon.ico
   - from: out/native
     to: native
@@ -13,6 +13,6 @@ asarUnpack:
   - node_modules/koffi/**/*
 npmRebuild: false
 win:
-  icon: build/icon.ico
+  icon: build/QuickDock-Mint.ico
   signExecutable: false
 electronDist: node_modules/electron/dist

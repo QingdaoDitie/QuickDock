@@ -2,25 +2,23 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import {
   Plus,
-  Settings2,
+  Settings,
   Search,
-  LayoutGrid,
+  Wrench,
   Sun,
   CloudSun,
   CloudRain,
   Snowflake,
   CloudLightning,
   Cloud,
-  Music2,
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
-  ChevronUp,
+  Music,
+  AudioLines,
   ChartPie,
   Wind,
   CloudFog,
 } from '@lucide/vue'
+import NowPlaying from './NowPlaying.vue'
+import Quota from './Quota.vue'
 import type { Snapshot, WidgetData } from '../../../shared/contracts'
 import { initial, displayName, MAX_ITEMS } from '../../../shared/model'
 import { themeVars } from '../theme'
@@ -235,11 +233,13 @@ async function drop(e: DragEvent, id = '') {
       </div>
       <button
         v-if="p.music"
-        :title="media?.title || 'QQ 音乐'"
+        class="utility player-toggle"
+        aria-label="音乐"
+        :title="media?.title || '系统媒体'"
         @click="toggle('music')"
         :class="{ active: panel === 'music' || media?.playing }"
       >
-        <Music2 />
+        <AudioLines v-if="media?.playing" :stroke-width="3" /><Music v-else fill="currentColor" />
       </button>
       <button
         v-if="p.quota"
@@ -254,15 +254,18 @@ async function drop(e: DragEvent, id = '') {
       </button>
       <button
         title="工具"
+        class="utility"
         aria-label="工具"
         @click="toggle('tools')"
         :class="{ active: panel === 'tools' }"
       >
-        <ChevronUp v-if="panel === 'tools'" /><LayoutGrid v-else />
+        <Wrench fill="currentColor" />
       </button>
       <button v-if="p.showSearch" title="快速搜索" @click="api.edit('search')"><Search /></button>
       <button v-if="p.showAdd" title="添加入口" @click="api.edit('add')"><Plus /></button>
-      <button title="管理入口与设置" @click="api.edit('settings')"><Settings2 /></button>
+      <button title="管理入口与设置" aria-label="设置" class="utility" @click="api.edit('settings')">
+        <Settings />
+      </button>
     </header>
     <Transition name="pop">
       <section v-if="panel" :key="panel" class="surface" :class="panel">
@@ -337,57 +340,13 @@ async function drop(e: DragEvent, id = '') {
             </div> </template
           ><span v-else>{{ data.weatherError || '正在获取预报…' }}</span></template
         >
-        <template v-else-if="panel === 'quota'">
-          <div class="summary"><b>AI 剩余额度</b><small>本机账户 · 约每两分钟更新</small></div>
-          <div v-for="provider in ['Codex', 'Claude']" :key="provider" class="provider">
-            <b>{{ provider }}</b>
-            <div
-              v-for="l in data.limits?.filter((l) => l.provider === provider)"
-              :key="l.period"
-              class="meter"
-            >
-              {{ l.period }} · {{ l.left }}% <progress max="100" :value="l.left" /><small
-                >{{
-                  new Date(l.reset * 1000).toLocaleString('zh-CN', {
-                    month: 'numeric',
-                    day: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })
-                }}
-                重置</small
-              >
-            </div>
-            <small v-if="!data.limits?.some((l) => l.provider === provider)">{{
-              data.limits
-                ? provider === 'Claude'
-                  ? '未找到有效的 Claude 状态栏缓存'
-                  : '未获取到本机 Codex 额度'
-                : '读取中…'
-            }}</small>
-          </div></template
-        >
+        <Quota v-else-if="panel === 'quota'" :limits="data.limits" />
         <template v-else-if="panel === 'device'"
           ><div v-for="[key, value] in meters" :key="key" class="meter">
             {{ key }}　{{ value == null ? '采集中' : value + '%'
             }}<progress :value="value ?? 0" max="100" /></div
         ></template>
-        <template v-else-if="panel === 'music'"
-          ><Music2 class="mint" />
-          <div class="song">
-            <b>{{ media?.title || 'QQ 音乐' }}</b><small>{{
-              media?.artist ||
-              (media?.error ? '媒体接口不可用' : media?.connected ? '已连接' : '请先在 QQ 音乐播放歌曲')
-            }}</small>
-          </div>
-          <template v-if="media?.connected"
-            ><button title="上一首" @click="api.media('prev')"><SkipBack /></button
-            ><button class="active" title="播放或暂停" @click="api.media('toggle')">
-              <Pause v-if="media.playing" /><Play v-else /></button
-            ><button title="下一首" @click="api.media('next')"><SkipForward /></button
-          ></template>
-          <button v-else @click="api.media('open')">打开 QQ 音乐</button></template
-        >
+        <NowPlaying v-else-if="panel === 'music'" :media="media" />
       </section>
     </Transition>
     <div v-if="notice" class="notice surface">{{ notice }}</div>
@@ -414,10 +373,8 @@ main {
 header,
 .strip,
 .tools,
-.music,
 .device,
-.summary,
-.provider {
+.summary {
   display: flex;
   align-items: center;
 }
@@ -531,35 +488,39 @@ section,
   justify-content: center;
 }
 .summary,
-.device,
-.provider,
-.music {
+.device {
   justify-content: space-between;
   gap: 16px;
 }
-.music,
-.device {
-  width: min(470px, 98%);
+.device,
+.quota {
+  width: min(430px, 98%);
 }
-.song {
-  flex: 1;
-  min-width: 0;
+.music {
+  width: min(492px, 98%);
+  padding: 13px 16px 10px;
 }
-.song b,
-.song small {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  max-width: 100%;
+section.surface {
+  background: color-mix(in srgb, var(--surfaceContainerLow) 98%, transparent);
 }
-.provider {
-  margin-top: 14px;
+.utility {
+  width: 40px;
+  height: 40px;
+  padding: 0;
 }
-.provider b {
-  width: 65px;
+.utility svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.55;
 }
-.provider small,
+.utility.active {
+  background: var(--primaryContainer);
+  color: var(--onPrimaryContainer);
+}
+.player-toggle svg {
+  width: 22px;
+  height: 22px;
+}
 .summary small {
   max-width: none;
 }

@@ -37,6 +37,7 @@ export type Prefs = {
   rainChanges: boolean
   device: boolean
   music: boolean
+  onlineLyrics: boolean
   quota: boolean
   showSearch: boolean
   showAdd: boolean
@@ -71,7 +72,28 @@ export type WidgetData = {
     stale?: boolean
   }
   limits?: { provider: string; period: string; left: number; reset: number }[]
-  media?: { connected: boolean; title?: string; artist?: string; playing?: boolean; error?: boolean }
+  media?: {
+    connected: boolean
+    title?: string
+    artist?: string
+    playing?: boolean
+    error?: boolean
+    source?: string
+    sources?: number
+    automatic?: boolean
+    artwork?: string
+    duration?: number
+    position?: number
+    sampledAt?: number
+    rate?: number
+    canSeek?: boolean
+    qqSeek?: boolean
+    trackId?: string
+    canPrev?: boolean
+    canNext?: boolean
+    canToggle?: boolean
+    lyrics?: { time: number; text: string }[]
+  }
   weatherError?: string
 }
 export type Snapshot = {
@@ -113,7 +135,7 @@ export interface QuickDockAPI {
   panel(height: number): Promise<Result<null>>
   reorderTools(input: { from: string; to: string; revision: number }): Promise<Result<null>>
   tool(id: string): Promise<Result<null>>
-  media(action: string): Promise<Result<null>>
+  media(action: string | { seekMs: number; trackId: string }): Promise<Result<null>>
   widgets(fn: (data: WidgetData) => void): Unsubscribe
   scan(root?: string): Promise<Result<{ root: string; tools: Tool[] } | null>>
   login(enabled: boolean): Promise<Result<boolean>>

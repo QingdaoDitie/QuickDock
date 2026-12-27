@@ -23,6 +23,7 @@ export const defaults: Prefs = {
   rainChanges: true,
   device: true,
   music: true,
+  onlineLyrics: false,
   quota: true,
   showSearch: true,
   showAdd: true,

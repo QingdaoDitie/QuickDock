@@ -67,7 +67,7 @@ export async function readImported(directory: string) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(e)
   }
   const defaultIcon = nativeImage.createFromPath(
-    app.isPackaged ? join(process.resourcesPath, 'icon.ico') : join(__dirname, '../../build/icon.ico'),
+    app.isPackaged ? join(process.resourcesPath, 'icon.ico') : join(__dirname, '../../build/QuickDock-Mint.ico'),
   )
   const preview = renderIcon(defaultIcon, false)
   return {

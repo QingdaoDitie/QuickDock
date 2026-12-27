@@ -10,16 +10,17 @@ import {
   Check,
   Search,
   Plus,
-  SlidersHorizontal,
+  Settings,
   CloudSun,
-  LayoutGrid,
+  Wrench,
   Cpu,
-  Music2,
+  Music,
   ChartPie,
 } from '@lucide/vue'
 import type { Prefs, Tool, City } from '../../../shared/contracts'
 const p = defineModel<Prefs>({ required: true })
 defineProps<{
+  saved: Prefs
   group: string
   tab: string
   icons: Record<string, string>
@@ -44,7 +45,7 @@ const toggles = {
   showAdd: ['添加入口', Plus],
   weather: ['天气预报', CloudSun],
   device: ['设备状态', Cpu],
-  music: ['QQ 音乐', Music2],
+  music: ['系统媒体', Music],
   quota: ['AI 额度', ChartPie],
 } as const
 let searchId = 0
@@ -190,14 +191,20 @@ async function add() {
                 :height="p.size"
                 alt=""
               />
-              <LayoutGrid class="accent" /><Search v-if="p.showSearch" /><Plus
+              <Wrench class="accent" /><Search v-if="p.showSearch" /><Plus
                 v-if="p.showAdd"
-              /><SlidersHorizontal />
+              /><Settings />
             </div>
           </div>
         </div>
         <div class="card">
-          <Level v-for="kind in ['density', 'opacity']" :key="kind" :kind="kind" v-model="p" />
+          <Level
+            :saved="saved"
+            v-for="kind in ['density', 'opacity']"
+            :key="kind"
+            :kind="kind"
+            v-model="p"
+          />
           <label class="setting-line">悬停放大<input type="checkbox" v-model="p.hover" /></label>
           <label class="setting-line" title="本地增强低分辨率图标，保留原图。保存后应用到主栏和工具栏。">
             <span>图标超分 <b class="beta">Beta</b></span>
@@ -213,6 +220,15 @@ async function add() {
             }}<input type="checkbox" v-model="p[key]" :name="key" />
           </label>
         </div>
+        <div class="card" v-if="p.music">
+          <label class="setting-line"
+            >在线同步歌词<input type="checkbox" name="onlineLyrics" v-model="p.onlineLyrics"
+          /></label>
+          <p>
+            优先读取系统音乐文件夹下 Lyrics 目录中的「歌手 -
+            歌名.lrc」。打开后，缺少本地歌词时会发送歌名和歌手到 LRCLIB 匹配。
+          </p>
+        </div>
         <p>搜索和添加隐藏后，仍可从托盘右键菜单使用。</p>
       </template>
       <template v-if="group === 'weather'">
@@ -221,8 +237,8 @@ async function add() {
           <label class="setting-line"
             >在 Dock 栏显示天气<input type="checkbox" v-model="p.weather"
           /></label>
-          <Level kind="source" v-model="p" />
-          <Level kind="refresh" v-model="p" />
+          <Level :saved="saved" kind="source" v-model="p" />
+          <Level :saved="saved" kind="refresh" v-model="p" />
           <label class="setting-line"
             >降雨变化提醒<input type="checkbox" v-model="p.rainChanges" :disabled="!p.weather"
           /></label>
@@ -276,7 +292,13 @@ async function add() {
       <template v-if="group === 'motion'">
         <h2>唤出与动画</h2>
         <div class="card">
-          <Level v-for="kind in ['screen', 'area', 'delay']" :key="kind" :kind="kind" v-model="p" />
+          <Level
+            :saved="saved"
+            v-for="kind in ['screen', 'area', 'delay']"
+            :key="kind"
+            :kind="kind"
+            v-model="p"
+          />
           <label class="setting-line"
             >全局快捷键<select v-model="p.shortcut">
               <option value="">不使用快捷键</option>
@@ -287,8 +309,8 @@ async function add() {
           >
         </div>
         <div class="card">
-          <Level kind="animation" v-model="p" />
-          <Level kind="startup" v-model="p" />
+          <Level :saved="saved" kind="animation" v-model="p" />
+          <Level :saved="saved" kind="startup" v-model="p" />
         </div>
       </template>
       <template v-if="group === 'system'">

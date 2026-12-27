@@ -5,6 +5,7 @@ import { MAX_ITEMS, validateDraft, errorText } from '../../../shared/model'
 
 export function useDraft() {
   const api = window.quickDock
+  const savedPrefs = ref(structuredClone(defaults))
   const prefs = ref(structuredClone(defaults)),
     autoStart = ref(false)
   const tab = ref<'items' | 'tools' | 'settings' | 'search'>('items')
@@ -252,7 +253,10 @@ export function useDraft() {
     revision.value = data.revision
     autoStart.value = !!data.autoStart
     defaultIcon.value = data.defaultIcon ?? ''
-    if (data.prefs) prefs.value = data.prefs
+    if (data.prefs) {
+      savedPrefs.value = structuredClone(data.prefs)
+      prefs.value = data.prefs
+    }
     items.value = data.items.map((x) => ({ ...x }))
     icons.value = data.icons ?? {}
     checks.value = data.checks
@@ -292,6 +296,7 @@ export function useDraft() {
   return {
     saved,
     prefs,
+    savedPrefs,
     autoStart,
     tab,
     login,

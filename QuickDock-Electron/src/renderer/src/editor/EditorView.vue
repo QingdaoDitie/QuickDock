@@ -9,7 +9,7 @@ import {
   HardDrive,
   LayoutGrid,
   Wrench,
-  Settings2,
+  Settings as SettingsIcon,
   Search as SearchIcon,
   Plus,
   Trash2,
@@ -35,7 +35,7 @@ const groups = {
   motion: ['唤出与动画', MousePointer2],
   system: ['系统与备份', HardDrive],
 } as const
-const pages = { items: LayoutGrid, tools: Wrench, settings: Settings2, search: SearchIcon }
+const pages = { items: LayoutGrid, tools: Wrench, settings: SettingsIcon, search: SearchIcon }
 const api = window.quickDock
 const maximized = ref(false)
 onUnmounted(
@@ -48,6 +48,7 @@ import { useDraft } from './useDraft'
 const {
   saved,
   prefs,
+  savedPrefs,
   autoStart,
   tab,
   login,
@@ -197,6 +198,7 @@ function revealAdvanced(event: Event) {
     <section v-else-if="tab !== 'items'" :key="tab + group">
       <Settings
         :group="group"
+        :saved="savedPrefs"
         :tab="tab"
         :disabled="saving"
         v-model="prefs"
