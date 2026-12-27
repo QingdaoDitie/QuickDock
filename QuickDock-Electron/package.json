@@ -1,0 +1,41 @@
+{
+  "name": "quickdock",
+  "productName": "QuickDock",
+  "version": "0.4.2",
+  "description": "QuickDock 桌面启动栏与状态组件",
+  "private": true,
+  "main": "./out/main/index.js",
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "dev": "pnpm native && electron-vite dev",
+    "native": "dotnet publish native -c Release -o out/native",
+    "smoke": "pnpm build && electron tests/smoke.cjs",
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "vue-tsc --noEmit && vue-tsc -p tsconfig.renderer.json --noEmit",
+    "build": "pnpm typecheck && electron-vite build && pnpm native",
+    "start": "electron-vite preview",
+    "pack:win": "pnpm build && electron-builder --win --x64 --dir"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
+  },
+  "devDependencies": {
+    "@lucide/vue": "^1.96.0",
+    "@types/node": "^24.19.5",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "electron": "44.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.6",
+    "vue": "^3.5.48",
+    "vue-tsc": "^3.4.5"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1"
+  }
+}
