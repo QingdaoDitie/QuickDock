@@ -1,0 +1,132 @@
+import type { Prefs, Tool } from './contracts'
+import { validId } from './model'
+export const defaults: Prefs = {
+  tools: [],
+  root: '',
+  theme: 'lagoon',
+  weatherSource: 'openmeteo',
+  locationKey: '',
+  dark: true,
+  color: '#181d24',
+  opacity: 0.9,
+  size: 32,
+  gap: 5,
+  hotWidth: 30,
+  delay: 200,
+  edge: 4,
+  hover: true,
+  iconUpscale: false,
+  screen: 'primary',
+  shortcut: '',
+  weather: false,
+  weatherAlerts: true,
+  rainChanges: true,
+  device: true,
+  music: false,
+  onlineLyrics: false,
+  quota: false,
+  showSearch: true,
+  showAdd: true,
+  city: '北京',
+  lat: 39.9,
+  lon: 116.4,
+  interval: 30,
+  toolsSize: 24,
+  showMs: 180,
+  hideMs: 180,
+  expandMs: 160,
+  collapseMs: 160,
+  previewMs: 1800,
+}
+export function validatePrefs(input: unknown): Prefs {
+  if (!input || typeof input !== 'object') throw Error('设置格式错误')
+  const p = { ...defaults }
+  const fields = input as Record<string, unknown>
+  const bounds: Record<string, number[]> = {
+    opacity: [0.45, 1],
+    size: [20, 48],
+    gap: [0, 20],
+    hotWidth: [5, 100],
+    delay: [0, 2000],
+    edge: [1, 20],
+    lat: [-90, 90],
+    lon: [-180, 180],
+    interval: [5, 180],
+    toolsSize: [18, 40],
+    showMs: [0, 1000],
+    hideMs: [0, 1000],
+    expandMs: [0, 1000],
+    collapseMs: [0, 1000],
+    previewMs: [0, 10000],
+  }
+  for (const [k, v] of Object.entries(defaults)) {
+    if (k === 'tools' || !(k in fields)) continue
+    const val = fields[k]
+    if (typeof val !== typeof v) throw Error('设置类型无效 ' + k)
+    if (typeof val === 'number' && (!Number.isFinite(val) || val < bounds[k][0] || val > bounds[k][1]))
+      throw Error('设置超出范围 ' + k)
+    if (typeof val === 'string' && (val.includes('\0') || val.length > 2048))
+      throw Error('设置包含无效文字')
+    Object.assign(p, { [k]: val })
+  }
+  if (
+    !['primary', 'cursor'].includes(p.screen) ||
+    !['', 'Alt+Space', 'Ctrl+Alt+D', 'Ctrl+Shift+Space'].includes(p.shortcut)
+  )
+    throw Error('快捷键或显示器设置无效')
+  if (!['lagoon', 'blue', 'iris', 'apricot'].includes(p.theme)) throw Error('主题无效')
+  if (!['openmeteo', 'xiaomi'].includes(p.weatherSource)) throw Error('天气来源无效')
+  if (!/^[\w:.-]{0,120}$/.test(p.locationKey)) throw Error('天气地点编号无效')
+  if (!/^#[a-f0-9]{6}$/i.test(p.color)) throw Error('颜色无效')
+  const validIcon = (path: unknown) =>
+    typeof path === 'string' && path.length <= 2048 && /^[a-z]:[\\/][^\0]*\.(ico|png|jpe?g)$/i.test(path)
+  if (!Array.isArray(fields.tools) || fields.tools.length > 300) throw Error('工具数量不能超过 300')
+  const ids = new Set<string>()
+  p.tools = fields.tools.map((t: Tool) => {
+    if (
+      !validId(t?.id) ||
+      ids.has(t.id) ||
+      typeof t.name !== 'string' ||
+      !t.name.trim() ||
+      typeof t.path !== 'string' ||
+      !/^[a-z]:[\\/][^\0]*\.(exe|lnk)$/i.test(t.path) ||
+      (t.icon !== undefined && !validIcon(t.icon)) ||
+      typeof t.enabled !== 'boolean'
+    )
+      throw Error('工具路径或名称无效')
+    ids.add(t.id)
+    return {
+      id: t.id,
+      name: t.name.trim(),
+      path: t.path,
+      enabled: t.enabled,
+      ...(t.icon ? { icon: t.icon } : {}),
+    }
+  })
+  return p
+}
+
+export function toolKey(path: string) {
+  return path
+    .trim()
+    .replace(/[\\/]+/g, '/')
+    .toLowerCase()
+}
+
+// Existing rows own their ID, order, display name, icon and enabled state.
+export function mergeTools(existing: Tool[], scanned: Tool[]) {
+  const known = new Set(existing.map((t) => toolKey(t.path)))
+  const added: Tool[] = []
+  let skipped = 0
+  for (const row of scanned) {
+    const key = toolKey(row.path)
+    if (known.has(key)) continue
+    known.add(key)
+    if (existing.length + added.length >= 300) {
+      skipped++
+      continue
+    }
+    added.push({ ...row, enabled: false })
+  }
+  return { added, skipped }
+}

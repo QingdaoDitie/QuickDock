@@ -1,0 +1,8 @@
+# Electron + Vue
+node_modules/
+out/
+dist/
+*.tsbuildinfo
+*.log
+.env*
+!.env.example
