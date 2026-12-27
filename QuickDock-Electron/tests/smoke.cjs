@@ -4,17 +4,21 @@ const fs = require('node:fs'),
   os = require('node:os'),
   assert = require('node:assert/strict')
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'QuickDock-smoke-'))
-const dest = path.join(base, 'electron-v1')
+const dest = path.join(base, 'profile')
 const source = path.join(app.getPath('appData'), 'QuickDock', 'electron-v1')
 fs.mkdirSync(dest)
-for (const f of ['config.json', 'imported-dock'])
+const readProfile = require('./profile.cjs')
+const primary = fs.existsSync(path.join(source, 'quickdock.sqlite')) ? 'quickdock.sqlite' : 'config.json'
+for (const f of [primary, 'imported-dock'])
   fs.cpSync(path.join(source, f), path.join(dest, f), { recursive: true })
 const onlyWeather = process.argv.includes('--xiaomi')
 if (onlyWeather) {
   const file = path.join(dest, 'config.json')
-  const cfg = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (primary === 'quickdock.sqlite') fs.unlinkSync(path.join(dest, primary))
+  const cfg = { Version: 1, items: [] }
   cfg.Settings = {
     tools: [],
+    weather: true,
     weatherSource: 'xiaomi',
     city: '北京',
     lat: 39.9,
@@ -45,6 +49,8 @@ const run = async () => {
   await sleep(2200)
   const dock = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('#dock'))
   assert.ok(dock?.isVisible())
+  // The isolated preview is driven programmatically; don't intercept real desktop clicks.
+  dock.setIgnoreMouseEvents(true)
   const exec = (s) => dock.webContents.executeJavaScript(s)
   if (onlyWeather) {
     await exec("document.querySelector('button[title=天气预报]').click()")
@@ -76,14 +82,18 @@ const run = async () => {
     )
     if (name === 'music') {
       assert.ok(await exec("!!document.querySelector('.music .player .song')"))
-      assert.ok(await exec(`Array.from(document.querySelectorAll('header .utility')).every(button => {
+      assert.ok(
+        await exec(`Array.from(document.querySelectorAll('header .utility')).every(button => {
         const svg = button.querySelector('svg')
         if (!svg || button.innerText.trim() || !button.title) return false
         const icon = svg.getBoundingClientRect(), box = button.getBoundingClientRect()
         return Math.abs(icon.top + icon.height / 2 - box.top - box.height / 2) < 1
-      })`))
+      })`),
+      )
       assert.deepEqual(
-        await exec("Array.from(document.querySelectorAll('header .utility'),b=>b.getAttribute('aria-label'))"),
+        await exec(
+          "Array.from(document.querySelectorAll('header .utility'),b=>b.getAttribute('aria-label'))",
+        ),
         ['音乐', '工具', '设置'],
       )
     }
@@ -107,7 +117,7 @@ const run = async () => {
       const wc = dock.webContents
       const send = wc.send
       const fixture = (channel, value) => send.call(wc, channel, value)
-      wc.send = function(channel, ...args) {
+      wc.send = function (channel, ...args) {
         if (channel !== 'qd:widgets') return send.call(this, channel, ...args)
       }
       try {
@@ -238,8 +248,8 @@ const run = async () => {
   await edit("document.querySelector('footer button.primary').click()")
   await sleep(900)
   assert.ok(editor.isDestroyed(), 'editor did not close on save')
-  const before = JSON.parse(fs.readFileSync(path.join(source, 'config.json'), 'utf8'))
-  const after = JSON.parse(fs.readFileSync(path.join(dest, 'config.json'), 'utf8'))
+  const before = readProfile(source)
+  const after = readProfile(dest)
   assert.equal(after.items[0].Id, before.items[1].Id)
   assert.equal(after.Settings.weatherSource, 'xiaomi')
   assert.equal(after.Settings.theme, 'iris')
@@ -251,9 +261,7 @@ const run = async () => {
     [0, 0, 0, 0],
   )
   results.presets = true
-  results.saved = JSON.parse(
-    fs.readFileSync(path.join(dest, 'config.json'), 'utf8'),
-  ).Settings?.tools?.length
+  results.saved = after.Settings?.tools?.length
   assert.ok(results.saved === results.toolsEditor && results.saved > 0)
   const root = path.join(base, 'test-tools')
   fs.mkdirSync(root)
@@ -316,7 +324,7 @@ const run = async () => {
   fs.unlinkSync(png)
   fs.writeFileSync(path.join(root, 'E.exe'), '')
   const second = await openTools()
-  const savedPrefs = () => JSON.parse(fs.readFileSync(path.join(dest, 'config.json'), 'utf8')).Settings
+  const savedPrefs = () => readProfile(dest).Settings
   const prev = savedPrefs()
   assert.equal('brandIcon' in prev, false)
   assert.ok(fs.existsSync(prev.tools.at(-4).icon))

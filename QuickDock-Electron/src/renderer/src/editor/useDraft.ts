@@ -58,18 +58,27 @@ export function useDraft() {
     const image = await api.icon(row.path, prefs.value.iconUpscale)
     if (image.ok && !row.icon) icons.value[row.id] = image.value
   }
-  async function importData() {
-    const r = await api.importConfig()
+  async function importData(previous = false) {
+    if (
+      previous &&
+      !confirm('从本机旧版读取入口、工具、设置和图标？当前草稿会被替换，检查后点击保存才会生效。')
+    )
+      return
+    const r = previous ? await api.importPrevious() : await api.importConfig()
     if (!r.ok) {
       message.value = r.message
       return
     }
-    if (!r.value || !confirm('导入会替换当前草稿，保存后生效。请确认配置来源可信。')) return
+    if (!r.value || (!previous && !confirm('导入会替换当前草稿，保存后生效。请确认配置来源可信。')))
+      return
     items.value = r.value.items
     selected.value = items.value[0]?.id ?? ''
     checks.value = {}
-    icons.value = {}
-    if (r.value.prefs) prefs.value = r.value.prefs
+    icons.value = r.value.icons ?? {}
+    if (r.value.prefs) {
+      prefs.value = r.value.prefs
+      savedPrefs.value = structuredClone(r.value.prefs)
+    }
     tab.value = 'items'
     message.value = '已导入草稿，请检查启动目标后保存'
   }
@@ -88,6 +97,33 @@ export function useDraft() {
   const current = computed(() => items.value.find((x) => x.id === selected.value))
   const index = computed(() => items.value.findIndex((x) => x.id === selected.value))
   const icons = ref<Record<string, string>>({})
+  function scanned(images: Record<string, string>) {
+    for (const t of prefs.value.tools) {
+      const image = images[toolKey(t.path)]
+      if (image && !t.icon) icons.value[t.id] = image
+    }
+  }
+  // The Dock snapshot omits disabled tools. Resolve missing previews only in
+  // the tools editor, including unsaved additions from scan, drop and pick.
+  watch(
+    () => (tab.value === 'tools' ? prefs.value.tools.map((t) => [t.id, t.icon || t.path] as const) : []),
+    async (rows, _, onCleanup) => {
+      let stale = false
+      onCleanup(() => {
+        stale = true
+      })
+      const queue = rows.filter(([id]) => !icons.value[id])
+      const upscale = prefs.value.iconUpscale
+      async function worker() {
+        while (!stale && queue.length) {
+          const [id, path] = queue.shift()!
+          const result = await api.icon(path, upscale)
+          if (!stale && result.ok && result.value && !icons.value[id]) icons.value[id] = result.value
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker))
+    },
+  )
   // Preview the draft setting without writing configuration or changing the live Dock.
   watch([() => prefs.value.iconUpscale, tab], async ([upscale, page], _, onCleanup) => {
     if (page !== 'settings') return
@@ -274,7 +310,8 @@ export function useDraft() {
   const saved = ref<{ id: string; name: string; tool: boolean; path: string }[]>([])
   onUnmounted(api.onDropItems(addDropped))
   const off = api.onEditorMode((mode) => {
-    if (mode === 'add') add()
+    if (mode === 'previous') void importData(true)
+    else if (mode === 'add') add()
     else if (mode === 'search' || mode === 'settings') tab.value = mode
     else tab.value = 'items'
   })
@@ -288,6 +325,7 @@ export function useDraft() {
     if (mode.ok && mode.value === 'add') add()
     else if (mode.ok && (mode.value === 'search' || mode.value === 'settings')) tab.value = mode.value
     api.ready()
+    if (mode.ok && mode.value === 'previous') await importData(true)
   }
   init().catch((e) => {
     message.value = errorText(e)
@@ -305,6 +343,7 @@ export function useDraft() {
     brandImage: defaultIcon,
     chooseIcon,
     resetToolIcon,
+    scanned,
     dropFiles,
     icons,
     items,

@@ -68,7 +68,7 @@ export class MediaBridge {
 }
 export async function openMusic() {
   const paths = [
-    'D:\\QQMusic\\QQMusic.exe',
+    ...['C','D','E'].map(drive => drive + ':\\QQMusic\\QQMusic.exe'),
     ...['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'].map((k) =>
       join(process.env[k] || '', 'Tencent', 'QQMusic', 'QQMusic.exe'),
     ),

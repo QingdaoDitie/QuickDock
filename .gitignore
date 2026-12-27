@@ -4,3 +4,12 @@
 *.user
 *.suo
 *_wpftmp.csproj
+
+.codex-attachments/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.backup.json
+imported-dock/
+tool-icons-v1/

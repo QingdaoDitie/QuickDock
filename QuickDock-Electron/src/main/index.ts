@@ -1,3 +1,4 @@
+import { configureProfile } from './profile'
 import { writeFile } from 'node:fs/promises'
 import { app, dialog, type Tray } from 'electron'
 import { join } from 'node:path'
@@ -11,21 +12,19 @@ import { errorText } from '../shared/model'
 
 let tray: Tray | undefined
 let pendingEditor = false
+let importRequested = process.argv.includes('--import-previous')
 let windows: ReturnType<typeof createWindows> | undefined
 let controls: ReturnType<typeof controller> | undefined
 let ipc: ReturnType<typeof registerIpc> | undefined
 
 async function start() {
-  const store = new ConfigStore(
-    join(app.getPath('userData'), 'electron-v1'),
-    process.platform === 'win32' ? join(app.getPath('appData'), 'QuickDock', 'config.json') : undefined,
-  )
-  const data = await store.load()
+  const store = new ConfigStore(join(app.getPath('userData'), 'profile'))
+  const imported = await readImported(store.directory)
+  const data = await store.load(imported.decorate)
   const w = (windows = createWindows((active) => {
     controls?.edit(active)
     if (!active && !tray) app.quit()
   }))
-  const imported = await readImported(store.directory)
   const tools = () => {
     controls?.preview(3500)
     w.send('dock', 'openTools', true)
@@ -56,8 +55,13 @@ async function start() {
     dialog.showErrorBox('无法创建托盘，关闭管理窗口即可退出', errorText(e))
     pendingEditor = true
   }
-  if (process.argv.includes('--settings')) w.openEditor('settings')
+  if (importRequested) w.openEditor('previous')
+  else if (process.argv.includes('--settings')) w.openEditor('settings')
   else if (pendingEditor || process.argv.includes('--manage')) w.openEditor('manage')
+  else if (process.argv.includes('--autostart')) {
+    ipc.refresh()
+    return
+  }
   else if (process.argv.includes('--preview') || layout.prefs.previewMs > 0)
     controls.preview(process.argv.includes('--preview') ? 60000 : layout.prefs.previewMs)
   if (data.warning) w.toast(data.warning)
@@ -84,9 +88,16 @@ async function start() {
   }
 }
 
+configureProfile()
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', (_, argv) => {
+    if (argv.includes('--autostart')) return
+    if (argv.includes('--import-previous')) {
+      if (windows) windows.openEditor('previous')
+      else importRequested = true
+      return
+    }
     if (windows) windows.openEditor(argv.includes('--settings') ? 'settings' : 'manage')
     else pendingEditor = true
   })

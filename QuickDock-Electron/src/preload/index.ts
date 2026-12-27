@@ -7,6 +7,7 @@ function subscribe<T>(channel: string, callback: (v: T) => void): Unsubscribe {
   return () => ipcRenderer.removeListener('qd:' + channel, listener)
 }
 const api: QuickDockAPI = {
+  update: action => ipcRenderer.invoke('qd:update',action),
   snapshot: () => ipcRenderer.invoke('qd:snapshot'),
   save: (input) => ipcRenderer.invoke('qd:save', input),
   launch: (id) => ipcRenderer.invoke('qd:launch', id),
@@ -28,7 +29,7 @@ const api: QuickDockAPI = {
   tool: (id) => ipcRenderer.invoke('qd:tool', id),
   media: (action) => ipcRenderer.invoke('qd:media', action),
   widgets: (fn) => subscribe('widgets', fn),
-  scan: (root) => ipcRenderer.invoke('qd:scan', root),
+  scan: (root, upscale) => ipcRenderer.invoke('qd:scan', { root, upscale }),
   login: (v) => ipcRenderer.invoke('qd:login', v),
   drop: (files) =>
     ipcRenderer.invoke(
@@ -36,6 +37,7 @@ const api: QuickDockAPI = {
       files.map((f) => webUtils.getPathForFile(f)),
     ),
   exportConfig: () => ipcRenderer.invoke('qd:exportConfig'),
+  importPrevious: () => ipcRenderer.invoke('qd:previous'),
   importConfig: () => ipcRenderer.invoke('qd:importConfig'),
   city: (name, source) => ipcRenderer.invoke('qd:city', { name, source }),
   icon: (path, upscale, itemId) => ipcRenderer.invoke('qd:icon', { path, upscale, itemId }),

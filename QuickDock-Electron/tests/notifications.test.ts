@@ -4,7 +4,7 @@ import {WeatherChanges} from '../src/main/widgets/notifications'
 import {parseXiaomi} from '../src/main/widgets/xiaomi'
 import {Machine} from '../src/main/dock/machine'
 import {defaults} from '../src/shared/prefs'
-const p={...defaults,weatherSource:'xiaomi' as const}
+const p={...defaults,weather:true,weatherSource:'xiaomi' as const}
 const time='2026-12-27T11:00:00+08:00'
 const now=Date.parse(time)
 const sample=(code:string)=>parseXiaomi({
@@ -37,8 +37,8 @@ test('降雨开始、雨势变化和雨停只提示一次，更换城市后不�
 test('Open-Meteo 降雨变化不混入小米预警',()=>{
  const m=new WeatherChanges()
  const w={...sample('0'),source:'openmeteo' as const,code:61,rainSoon:false}
- assert.deepEqual(m.update(defaults,w,now),['北京 · 当前有小雨'])
- assert.deepEqual(m.update(defaults,{...w,code:3},now),['北京 · 降雨已停'])
+ assert.deepEqual(m.update({...defaults,weather:true},w,now),['北京 · 当前有小雨'])
+ assert.deepEqual(m.update({...defaults,weather:true},{...w,code:3},now),['北京 · 降雨已停'])
 })
 test('拖动停留 120ms 唤出，离开后收起，全屏时拦截',()=>{
  const m=new Machine()

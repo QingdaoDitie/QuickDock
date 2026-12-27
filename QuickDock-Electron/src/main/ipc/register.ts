@@ -1,5 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { app, globalShortcut } from 'electron'
+import { installed, loginEnabled } from '../profile'
+import { update } from '../updates'
+import { previousDraft } from '../config/previous'
+import { toolKey } from '../../shared/prefs'
 import { layout } from '../dock/controller'
 import { encode, decode } from '../config/codec'
 import { scan, dropped, loadIcon, toolItem } from '../config/imported'
@@ -34,13 +38,18 @@ export function registerIpc(
       w.toast('快捷键已被占用')
     const source = snapshot
     void (async () => {
-      for (const item of [
-        ...source.items,
-        ...layout.prefs.tools.filter((t) => t.enabled || t.icon).map(toolItem),
-      ]) {
+      for (const item of source.items) {
         if (source !== snapshot) return
         const icon = await imported.icon(item, source.prefs!.iconUpscale)
         if (icon) source.icons![item.id] = icon
+      }
+      for (const t of source.prefs!.tools) {
+        if (source !== snapshot) return
+        if (!t.enabled && !t.icon) continue
+        const icon = t.icon
+          ? await loadIcon(t.icon, source.prefs!.iconUpscale)
+          : await imported.toolIcons.get(t.path, source.prefs!.iconUpscale)
+        if (icon) source.icons![t.id] = icon
       }
       if (snapshot === source) publish()
     })()
@@ -118,7 +127,22 @@ export function registerIpc(
     return result
   })
   let chosenRoot = ''
-  handle('scan', ['editor'], async (root) => {
+  async function scanWithIcons(root: string, upscale: boolean) {
+    const result = await scan(root)
+    const icons = await imported.toolIcons.refresh(
+      result.tools.map((t) => t.path),
+      upscale,
+    )
+    const source = snapshot
+    for (const t of source.prefs!.tools) {
+      if (!t.enabled || t.icon || !icons[toolKey(t.path)]) continue
+      source.icons![t.id] = await imported.toolIcons.get(t.path, source.prefs!.iconUpscale)
+    }
+    if (source === snapshot) publish()
+    return ok({ ...result, icons })
+  }
+  handle('scan', ['editor'], async (input) => {
+    const { root, upscale } = input as { root?: unknown; upscale?: boolean }
     if (root) {
       if (
         typeof root !== 'string' ||
@@ -126,7 +150,7 @@ export function registerIpc(
         !/^[a-z]:[\\/]/i.test(root)
       )
         return fail('INVALID', '请先选择本机工具目录')
-      return ok(await scan(root))
+      return scanWithIcons(root, upscale === true)
     }
     const choice = await dialog.showOpenDialog(w.editor()!, {
       properties: ['openDirectory'],
@@ -135,7 +159,7 @@ export function registerIpc(
     if (choice.canceled) return ok(null)
     chosenRoot = choice.filePaths[0]
     if (!/^[a-z]:[\\/]/i.test(chosenRoot)) return fail('INVALID', '请选择本机工具目录')
-    return ok(await scan(chosenRoot))
+    return scanWithIcons(chosenRoot, upscale === true)
   })
   handle('city', ['editor'], async (input) => {
     const { name, source } = input as { name: unknown; source: unknown }
@@ -147,6 +171,8 @@ export function registerIpc(
   handle('icon', ['editor'], async (input) => {
     const { path, upscale, itemId } = input as { path: unknown; upscale?: unknown; itemId?: unknown }
     if (typeof path !== 'string') return ok('')
+    if (itemId == null && /\.(exe|lnk)$/i.test(path))
+      return ok(await imported.toolIcons.get(path, upscale === true))
     const row = snapshot.items.find((x) => x.id === itemId && x.target === path)
     return ok(
       row
@@ -171,10 +197,21 @@ export function registerIpc(
     for (const row of rows) newDrops.set(row.id, row)
     return ok(rows)
   })
+  handle('update', ['editor'], async (action) => {
+    if (saving && action === 'install') return fail('CONFLICT', '请等待保存完成')
+    return ok(await update(action))
+  })
   handle('login', ['editor'], (value) => {
-    if (typeof value !== 'boolean' || !app.isPackaged) return fail('INVALID', '请在打包版设置开机启动')
-    app.setLoginItemSettings({ openAtLogin: value })
-    snapshot.autoStart = app.getLoginItemSettings().openAtLogin
+    if (typeof value !== 'boolean' || !installed) return fail('INVALID', '请在安装版设置开机启动')
+    if (!value && !loginEnabled()) return ok(false)
+    app.setLoginItemSettings({
+      openAtLogin: value,
+      name: 'QuickDock',
+      path: process.execPath,
+      args: ['--autostart'],
+    })
+    snapshot.autoStart = loginEnabled()
+    if (snapshot.autoStart !== value) return fail('IO', '未能切换自启，请检查 Windows 启动应用设置')
     return ok(snapshot.autoStart)
   })
   handle('exportConfig', ['editor'], async () => {
@@ -186,6 +223,9 @@ export function registerIpc(
     await writeFile(result.filePath, encode(snapshot.items, snapshot.prefs))
     return ok(true)
   })
+  handle('previous', ['editor'], async () =>
+    ok(await previousDraft(app.getPath('appData'), store.directory)),
+  )
   handle('importConfig', ['editor'], async () => {
     const result = await dialog.showOpenDialog(w.editor()!, {
       properties: ['openFile'],
@@ -201,7 +241,17 @@ export function registerIpc(
       checks: {},
     })
   })
-  handle('snapshot', ['dock', 'editor'], () => ok(snapshot))
+  handle('snapshot', ['dock', 'editor'], async (_, caller) => {
+    const source = snapshot
+    if (caller !== 'editor') return ok(source)
+    // Include warm previews in a single editor response, never in Dock broadcasts.
+    const icons = { ...source.icons }
+    for (const t of source.prefs!.tools) {
+      if (!t.icon && imported.toolIcons.has(t.path))
+        icons[t.id] = await imported.toolIcons.get(t.path, source.prefs!.iconUpscale)
+    }
+    return ok({ ...source, icons })
+  })
   handle('editorMode', ['editor'], () => ok(w.mode()))
   handle('edit', ['dock'], (mode) => {
     if (mode !== 'add' && mode !== 'manage' && mode !== 'search' && mode !== 'settings')

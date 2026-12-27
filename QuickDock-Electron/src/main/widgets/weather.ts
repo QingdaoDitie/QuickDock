@@ -47,7 +47,7 @@ async function xiaomiForecast(p: Prefs) {
 }
 type Forecast = NonNullable<WidgetData['weather']>
 export async function forecast(p: Prefs): Promise<Forecast> {
-  const path = join(app.getPath('userData'), 'electron-v1', 'weather-' + p.weatherSource + '-cache.json')
+  const path = join(app.getPath('userData'), 'profile', 'weather-' + p.weatherSource + '-cache.json')
   const key = [p.weatherSource, p.lat.toFixed(2), p.lon.toFixed(2), p.locationKey].join(',')
   const cache = await readFile(path, 'utf8')
     .then((raw) => JSON.parse(raw))

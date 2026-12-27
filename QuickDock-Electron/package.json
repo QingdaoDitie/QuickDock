@@ -1,7 +1,7 @@
 {
   "name": "quickdock",
   "productName": "QuickDock",
-  "version": "0.5.3",
+  "version": "2.0.0",
   "description": "QuickDock 桌面启动栏与状态组件",
   "private": true,
   "main": "./out/main/index.js",
@@ -14,7 +14,9 @@
     "typecheck": "vue-tsc --noEmit && vue-tsc -p tsconfig.renderer.json --noEmit",
     "build": "pnpm typecheck && electron-vite build && pnpm native",
     "start": "electron-vite preview",
-    "pack:win": "pnpm build && electron-builder --win --x64 --dir"
+    "build:win": "pnpm build && dotnet publish native -c Release -r win-x64 --self-contained true -o out/native-standalone",
+    "pack:win": "pnpm build:win && electron-builder --win --x64 --dir --publish never",
+    "installer:win": "pnpm build:win && electron-builder --win nsis --x64 --publish never && node -e \"require('node:fs').copyFileSync('build/Import-Previous.cmd','dist/'+require('./package.json').version+'/Import-Previous.cmd')\""
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -36,6 +38,7 @@
     "vue-tsc": "^3.4.5"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "koffi": "^3.5.1"
   }
 }

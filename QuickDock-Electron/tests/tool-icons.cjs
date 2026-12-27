@@ -1,0 +1,101 @@
+// Run after pnpm build. All edits are confined to a temporary profile.
+const { app, BrowserWindow, dialog, shell } = require('electron')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { setTimeout: wait } = require('node:timers/promises')
+const base = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'QuickDock-tool-icons-'))
+const dir = path.join(base, 'profile')
+const root = path.join(base, 'tools')
+fs.mkdirSync(dir)
+fs.mkdirSync(root)
+const exe = path.join(process.env.SystemRoot, 'System32', 'notepad.exe')
+const link = path.join(root, '新工具.lnk')
+assert.ok(shell.writeShortcutLink(link, 'create', { target: exe }))
+const stored = path.join(app.getPath('appData'), 'QuickDock', 'electron-v1')
+const tools = process.argv.includes('--local')
+  ? require('./profile.cjs')(stored).Settings.tools
+  : [{ id: 'notepad', path: exe, name: 'Notepad', enabled: false }]
+const config = path.join(dir, 'config.json')
+const initial = JSON.stringify({
+  Version: 1,
+  items: [],
+  Settings: {
+    tools,
+    weather: false,
+    music: false,
+    device: false,
+    quota: false,
+  },
+})
+fs.writeFileSync(config, initial)
+for (const key of ['userData', 'sessionData', 'appData']) app.setPath(key, base)
+process.argv.push('--manage')
+require('../out/main/index.js')
+async function run() {
+  await app.whenReady()
+  let editor
+  for (let i = 0; i < 60; i++) {
+    await wait(100)
+    editor = BrowserWindow.getAllWindows().find(
+      (w) => w.isVisible() && w.webContents.getURL().endsWith('#editor'),
+    )
+    if (editor) break
+  }
+  assert.ok(editor)
+  const exec = (code) => editor.webContents.executeJavaScript(code)
+  await exec("document.querySelector('.tabs button:nth-child(2)').click()")
+  async function verify(expected) {
+    let rows
+    for (let i = 0; i < 50; i++) {
+      await wait(100)
+      rows = await exec(`Array.from(document.querySelectorAll('.tool'), el => ({
+        enabled: el.querySelector('[type=checkbox]').checked,
+        loaded: !!el.querySelector('.tool-icon img')?.naturalWidth,
+      }))`)
+      if (rows.length === expected.length && rows.every((row) => row.loaded)) break
+    }
+    assert.deepEqual(
+      rows.map((r) => r.enabled),
+      expected.map((t) => t.enabled),
+    )
+    const disabled = rows.filter((r) => !r.enabled)
+    console.log('icons on disabled rows:', disabled.filter((r) => r.loaded).length, '/', disabled.length)
+    for (const [i, t] of expected.entries()) {
+      if (fs.existsSync(t.icon || t.path)) assert.ok(rows[i].loaded, 'missing icon on row ' + i)
+    }
+  }
+  await verify(tools)
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] })
+  await exec("document.querySelector('.scan').click()")
+  await verify([...tools, { path: link, enabled: false }])
+  const last = "Array.from(document.querySelectorAll('.tool-icon img')).at(-1).src"
+  const before = await exec(last)
+  const folder = path.join(dir, 'tool-icons-v1')
+  assert.ok(fs.readdirSync(folder).some((f) => f.endsWith('.png')))
+  assert.ok(
+    shell.writeShortcutLink(link, 'update', {
+      icon: path.resolve(__dirname, '../build/QuickDock-Mint.ico'),
+      iconIndex: 0,
+    }),
+  )
+  const read = () => exec('window.quickDock.icon(' + JSON.stringify(link) + ',false)')
+  assert.equal((await read()).value, before)
+  await exec("document.querySelector('.rescan').click()")
+  for (let i = 0; i < 60 && (await exec(last)) === before; i++) await wait(100)
+  assert.notEqual(await exec(last), before)
+  assert.equal((await read()).value, await exec(last))
+  console.log('PASS cached until rescan; existing row refreshed without saving')
+  await exec("document.querySelector('.tool:last-child')?.scrollIntoView()")
+  await wait(200)
+  fs.writeFileSync(path.join(base, 'tool-icons.png'), (await editor.webContents.capturePage()).toPNG())
+  console.log(base)
+  assert.equal(fs.readFileSync(config, 'utf8'), initial)
+}
+run().then(
+  () => app.quit(),
+  (e) => {
+    console.error(e)
+    app.exit(1)
+  },
+)

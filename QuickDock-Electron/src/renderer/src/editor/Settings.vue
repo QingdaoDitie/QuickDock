@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { ArrowUp, ArrowDown, Trash2, GripVertical, ImagePlus, RotateCcw, RefreshCw } from '@lucide/vue'
 import { mergeTools, toolKey } from '../../../shared/prefs'
+import Updates from './Updates.vue'
 import Level from './Level.vue'
 import { themes } from '../theme'
 import {
@@ -30,8 +31,10 @@ defineProps<{
 const emit = defineEmits<{
   chooseIcon: [Tool]
   resetTool: [Tool]
+  scanned: [Record<string, string>]
   login: []
   import: []
+  previous: []
   export: []
   message: [string]
 }>()
@@ -76,7 +79,7 @@ async function scan(root?: string) {
   if (scanning.value) return
   scanning.value = true
   const draft = p.value
-  const r = await api.scan(root).finally(() => {
+  const r = await api.scan(root, draft.iconUpscale).finally(() => {
     scanning.value = false
   })
   if (draft !== p.value) return
@@ -85,6 +88,7 @@ async function scan(root?: string) {
   p.value.root = r.value.root
   const { added, skipped } = mergeTools(p.value.tools, r.value.tools)
   p.value.tools.push(...added)
+  emit('scanned', r.value.icons)
   emit(
     'message',
     (added.length
@@ -119,7 +123,14 @@ async function add() {
     <template v-if="tab === 'tools'">
       <div class="row">
         <h3>下拉工具栏 · {{ p.tools.filter((t) => t.enabled).length }}</h3>
-        <button v-if="p.root" type="button" class="rescan" :disabled="scanning" @click="scan(p.root)">
+        <button
+          v-if="p.root"
+          type="button"
+          class="rescan"
+          title="重新扫描目录并刷新工具图标，保留自定义图标"
+          :disabled="scanning"
+          @click="scan(p.root)"
+        >
           <RefreshCw />重新扫描
         </button>
         <button type="button" class="scan" :disabled="scanning" @click="scan()">
@@ -315,15 +326,21 @@ async function add() {
       </template>
       <template v-if="group === 'system'">
         <h2>系统与备份</h2>
-        <div class="card">
-          <label class="setting-line"
-            >开机自启<input type="checkbox" :checked="autoStart" @click.prevent="emit('login')"
-          /></label>
-          <p>开机自启即时生效。</p>
-        </div>
+        <Updates>
+          <div class="card">
+            <label class="setting-line"
+              >开机自启<input type="checkbox" :checked="autoStart" @click.prevent="emit('login')"
+            /></label>
+            <p>安装版登录 Windows 时在托盘启动。开启会替换旧版同名启动项。</p>
+          </div>
+        </Updates>
         <div class="card">
           <h3>配置备份</h3>
+          <p>
+            入口、工具和偏好保存在本机 SQLite 数据库中。保存前自动备份上一版，导入和导出使用 JSON 文件。
+          </p>
           <div class="row">
+            <button type="button" @click="emit('previous')">导入旧版数据</button>
             <button type="button" @click="emit('import')">导入配置</button
             ><button type="button" @click="emit('export')">导出已保存配置</button>
           </div>

@@ -57,6 +57,7 @@ const {
   chooseIcon,
   brandImage,
   resetToolIcon,
+  scanned,
   dropFiles,
   icons,
   items,
@@ -206,9 +207,10 @@ function revealAdvanced(event: Event) {
         :auto-start="autoStart"
         @choose-icon="chooseIcon"
         @reset-tool="resetToolIcon"
+        @scanned="scanned"
         @login="login"
         @export="exportData"
-        @import="importData"
+        @import="importData()" @previous="importData(true)"
         @message="message = $event"
       />
     </section>

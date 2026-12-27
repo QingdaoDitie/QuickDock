@@ -110,12 +110,19 @@ export type Snapshot = {
 }
 export type FailureCode = 'INVALID' | 'CONFLICT' | 'IO' | 'DENIED' | 'LAUNCH' | 'NOT_FOUND'
 export type Result<T> = { ok: true; value: T } | { ok: false; code: FailureCode; message: string }
-export type EditorMode = 'add' | 'manage' | 'search' | 'settings'
+export type EditorMode = 'previous' | 'add' | 'manage' | 'search' | 'settings'
 export type Picker = 'app' | 'folder' | 'workingDirectory' | 'icon'
 export type DockMotion = { visible: boolean; token: number }
 export type Unsubscribe = () => void
 
+export type UpdateState = {
+  version: string
+  installed: boolean
+  stage: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'current' | 'error'
+  message: string
+}
 export interface QuickDockAPI {
+  update(action: 'status' | 'check' | 'download' | 'install' | 'releases'): Promise<Result<UpdateState>>
   snapshot(): Promise<Result<Snapshot>>
   save(input: { revision: number; items: Item[]; prefs?: Prefs }): Promise<Result<Snapshot>>
   launch(id: string): Promise<Result<null>>
@@ -137,10 +144,14 @@ export interface QuickDockAPI {
   tool(id: string): Promise<Result<null>>
   media(action: string | { seekMs: number; trackId: string }): Promise<Result<null>>
   widgets(fn: (data: WidgetData) => void): Unsubscribe
-  scan(root?: string): Promise<Result<{ root: string; tools: Tool[] } | null>>
+  scan(
+    root?: string,
+    upscale?: boolean,
+  ): Promise<Result<{ root: string; tools: Tool[]; icons: Record<string, string> } | null>>
   login(enabled: boolean): Promise<Result<boolean>>
   drop(files: File[]): Promise<Result<Item[]>>
   exportConfig(): Promise<Result<boolean>>
+  importPrevious(): Promise<Result<Snapshot>>
   importConfig(): Promise<Result<Snapshot | null>>
   city(name: string, source: WeatherSource): Promise<Result<City[]>>
   icon(path: string, upscale?: boolean, itemId?: string): Promise<Result<string>>

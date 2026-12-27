@@ -1,13 +1,23 @@
 appId: local.quickdock.desktop
 productName: QuickDock
 files:
-  - out/**/*
-  - "!out/native/**"
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
+publish:
+  provider: github
+  owner: QingdaoDitie
+  repo: QuickDock
+  releaseType: release
+extraFiles:
+  - from: build/Import-Previous.cmd
+    to: Import-Previous.cmd
 extraResources:
   - from: build/QuickDock-Mint.ico
     to: icon.ico
-  - from: out/native
+  - from: out/native-standalone
     to: native
+    filter: ['**/*', '!**/*.pdb']
 asarUnpack:
   - node_modules/@koromix/**/*
   - node_modules/koffi/**/*
@@ -16,3 +26,19 @@ win:
   icon: build/QuickDock-Mint.ico
   signExecutable: false
 electronDist: node_modules/electron/dist
+directories:
+  output: dist/${version}
+nsis:
+  artifactName: QuickDock-Setup-${version}-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  include: build/installer.nsh
+  createDesktopShortcut: false
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  installerIcon: build/QuickDock-Mint.ico
+  uninstallerIcon: build/QuickDock-Mint.ico
+  installerLanguages:
+    - zh_CN
+    - en_US

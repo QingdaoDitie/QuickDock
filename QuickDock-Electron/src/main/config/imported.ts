@@ -1,3 +1,5 @@
+import { loginEnabled } from '../profile'
+import { ToolIcons } from './toolIcons'
 import { shellIconFactory } from '../platform/shellIcon'
 import { app, nativeImage, shell } from 'electron'
 import { join, basename, dirname, isAbsolute } from 'node:path'
@@ -67,11 +69,19 @@ export async function readImported(directory: string) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(e)
   }
   const defaultIcon = nativeImage.createFromPath(
-    app.isPackaged ? join(process.resourcesPath, 'icon.ico') : join(__dirname, '../../build/QuickDock-Mint.ico'),
+    app.isPackaged
+      ? join(process.resourcesPath, 'icon.ico')
+      : join(__dirname, '../../build/QuickDock-Mint.ico'),
   )
   const preview = renderIcon(defaultIcon, false)
   return {
     defaultIcon,
+    toolIcons: new ToolIcons(
+      join(directory, 'tool-icons-v1'),
+      async (path) => renderIcon(await readIcon(path), false),
+      (original) => renderIcon(nativeImage.createFromDataURL(original), true),
+      (bytes) => !nativeImage.createFromBuffer(bytes).isEmpty(),
+    ),
     decorate(s: Snapshot) {
       s.icons = {}
       s.defaultIcon = preview
@@ -82,8 +92,12 @@ export async function readImported(directory: string) {
           if (original?.target === x.target) x.admin = original.admin
         }
       }
-      s.autoStart = app.getLoginItemSettings().openAtLogin
+      s.autoStart = loginEnabled()
       return s
+    },
+    originalIcon(item: Item) {
+      const original = originals.get(item.id)
+      return original?.target === item.target ? original.icon : undefined
     },
     icon(item: Item, upscale = false) {
       const original = originals.get(item.id)
@@ -118,8 +132,11 @@ async function readIcon(path: string) {
     } catch {
       // Shell namespace shortcuts may not expose a filesystem target.
     }
-    const source = (value: string) => value.trim().replace(/^"|"$/g, '')
-      .replace(/%([^%]+)%/g, (token, key) => process.env[key] ?? token)
+    const source = (value: string) =>
+      value
+        .trim()
+        .replace(/^"|"$/g, '')
+        .replace(/%([^%]+)%/g, (token, key) => process.env[key] ?? token)
     const custom = source(link?.icon || '')
     const target = source(link?.target || '')
     const file = custom || target
