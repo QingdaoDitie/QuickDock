@@ -94,8 +94,14 @@ async function main() {
       const beforeRetry = widgetSends().length
       await h.click(dock, 'section .refresh')
       await until(() => widgetSends().length > beforeRetry, '点击刷新后推送新的设备数据')
-      const direct = await h.js(dock, "window.quickDock.widgetRetry('device')")
-      assert.equal(direct.ok, true, JSON.stringify(direct))
+      // A widget push can precede completion of the background GPU sample.
+      await until(async () => {
+        const direct = await h.js(dock, "window.quickDock.widgetRetry('device')")
+        if (!direct.ok && direct.code === 'CONFLICT' && direct.message === '设备状态正在刷新')
+          return false
+        assert.equal(direct.ok, true, JSON.stringify(direct))
+        return true
+      }, '等待设备采样完成后，手动刷新必须成功', 5000)
       assert.equal((await h.js(dock, "window.quickDock.widgetRetry('weather')")).code, 'DENIED', '未开启的组件不能重试')
       assert.equal(dock.webContents.id, wcId, '重试不重建 Dock 页面')
       assert.equal(dock.isVisible(), true, '重试后 Dock 保持可见')
