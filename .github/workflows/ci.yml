@@ -147,6 +147,11 @@ jobs:
         run: pnpm install --frozen-lockfile
         timeout-minutes: 10
 
+      # electron-builder 直接读取 electronDist。通过 Electron 的入口触发首次下载。
+      - name: 准备并核验 Electron 运行文件
+        run: node -e "const fs=require('node:fs'); require('electron'); fs.accessSync('node_modules/electron/dist/electron.exe')"
+        timeout-minutes: 10
+
       # 首次构建需要下载 .NET 自包含运行时与 NSIS 工具。
       - name: 生成 NSIS 安装包与免安装目录
         run: pnpm installer:win
