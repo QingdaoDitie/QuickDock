@@ -9,11 +9,25 @@ export function bounds() {
     screen.getAllDisplays().find((d) => d.id === layout.display) ?? screen.getPrimaryDisplay()
   ).workArea
   const p = layout.prefs
-  const extras = +p.weather * 100 + +p.device * 100 + +p.music * 46 + +p.quota * 88
+  // Compact widgets and a larger hit area change the width the renderer will ask for.
+  const compact = +p.compactWidgets
+  const extras =
+    +p.weather * (compact ? 50 : 100) +
+    +p.device * (compact ? 64 : 100) +
+    +p.music * 46 +
+    +p.quota * (compact ? 64 : 88)
   const actions = 130 + (Number(p.showSearch) + Number(p.showAdd)) * 37
   const width = Math.min(
     area.width,
-    Math.max(490, Math.min(1100, Math.max(1, layout.count) * (p.size + p.gap + 12) + extras + actions)),
+    Math.max(
+      490,
+      Math.min(
+        1100,
+        Math.max(1, layout.count) * (p.size + p.gap + 12 + (p.largeTargets ? 8 : 0)) +
+          extras +
+          actions,
+      ),
+    ),
   )
   return {
     x: area.x + Math.floor((area.width - width) / 2),
@@ -26,6 +40,8 @@ export function controller(
   change: (v: boolean) => void,
   relocate: () => void,
   warn: (s: string) => void,
+  // While paused the hot zone and top-edge drops stay inert; an already shown Dock still hides normally.
+  paused: () => boolean = () => false,
 ) {
   const machine = new Machine()
   let locked = false,
@@ -88,11 +104,12 @@ export function controller(
       p.x < display.workArea.x + display.workArea.width &&
       y <= 12
     const hot =
-      atTop ||
-      (!editing &&
-        Math.abs(x - rect.width / 2) <= (display.workArea.width * layout.prefs.hotWidth) / 200 &&
-        y >= 0 &&
-        y <= layout.prefs.edge)
+      !paused() &&
+      (atTop ||
+        (!editing &&
+          Math.abs(x - rect.width / 2) <= (display.workArea.width * layout.prefs.hotWidth) / 200 &&
+          y >= 0 &&
+          y <= layout.prefs.edge))
     const inside = (dragging || (x >= 0 && x <= rect.width)) && y >= 0 && y <= layout.height
     let blocked = false
     if (hot && !machine.shown) {

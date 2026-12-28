@@ -2,12 +2,28 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { findLyrics, type Line } from './lyrics'
 import { cpus, freemem, totalmem } from 'node:os'
-import type { Prefs, WidgetData } from '../../shared/contracts'
+import type { Prefs, Result, WidgetData, WidgetKind } from '../../shared/contracts'
 import { fail, ok } from '../../shared/model'
 import { limits } from './limits'
 import { MediaBridge, openMusic } from './media'
 import { WeatherChanges, currentAlerts } from './notifications'
 import { forecast } from './weather'
+
+type Media = NonNullable<WidgetData['media']>
+type Forecast = NonNullable<WidgetData['weather']>
+// Everything that touches the machine or the network is injectable, so the channel can be unit tested.
+export type WidgetDeps = {
+  bridge?: { run(action: string): Promise<Media & { gpu?: number | null; accepted?: boolean }>; close(): void }
+  limits?: () => Promise<NonNullable<WidgetData['limits']>>
+  forecast?: (p: Prefs) => Promise<Forecast>
+  lyrics?: typeof findLyrics
+  usage?: () => { idle: number; total: number }
+  memory?: () => number
+  musicFolder?: string
+  now?: () => number
+  setTimer?: (fn: () => void, ms: number) => unknown
+  clearTimer?: (handle: unknown) => void
+}
 function usage() {
   let idle = 0,
     total = 0
@@ -17,10 +33,18 @@ function usage() {
   }
   return { idle, total }
 }
-export function widgets(send: (d: WidgetData) => void, notify: (s: string) => void) {
+export function widgets(
+  send: (d: WidgetData) => void,
+  notify: (s: string) => void,
+  deps: WidgetDeps = {},
+) {
   const changes = new WeatherChanges()
-  const bridge = new MediaBridge()
-  let last = usage(),
+  const bridge = deps.bridge ?? new MediaBridge()
+  const readUsage = deps.usage ?? usage
+  const readMemory = deps.memory ?? (() => Math.round(100 * (1 - freemem() / totalmem())))
+  const now = deps.now ?? Date.now
+  const lyricsFolder = () => deps.musicFolder ?? join(app.getPath('music'), 'Lyrics')
+  let last = readUsage(),
     active = false,
     previous = '',
     weatherTime = 0,
@@ -30,15 +54,23 @@ export function widgets(send: (d: WidgetData) => void, notify: (s: string) => vo
   let quotaJob = false,
     mediaJob = false
   const data: WidgetData = {}
+  // Identical payloads are dropped; a (re)shown Dock always receives the complete state first.
+  let sent = '',
+    force = true
   function publish(update: WidgetData) {
     Object.assign(data, update)
-    if (active) send(data)
+    if (!active) return
+    const text = JSON.stringify(data)
+    if (!force && text === sent) return
+    force = false
+    sent = text
+    send(data)
   }
   let prefs: Prefs
   let song = '',
     lines: Line[] = []
   let lookup: AbortController | undefined
-  function playback(media: NonNullable<WidgetData['media']>) {
+  function playback(media: Media) {
     if (!prefs.music) return
     const { source, title, artist, duration } = media
     const key = JSON.stringify([source, title, artist, duration, prefs.onlineLyrics])
@@ -48,8 +80,8 @@ export function widgets(send: (d: WidgetData) => void, notify: (s: string) => vo
       lookup?.abort()
       if (title && duration && duration > 0) {
         const request = (lookup = new AbortController())
-        void findLyrics(
-          join(app.getPath('music'), 'Lyrics'),
+        void lookupLyrics(
+          lyricsFolder(),
           title,
           artist || '',
           duration,
@@ -64,12 +96,65 @@ export function widgets(send: (d: WidgetData) => void, notify: (s: string) => vo
           .catch(() => {})
       }
     }
-    publish({ media: { ...media, sampledAt: Date.now(), lyrics: lines } })
+    publish({ media: { ...media, sampledAt: now(), lyrics: lines } })
+  }
+  const lookupLyrics = deps.lyrics ?? findLyrics
+  async function refreshWeather(p: Prefs) {
+    const job = (weatherJob = {})
+    try {
+      const weather = await (deps.forecast ?? forecast)(p)
+      if (weatherJob !== job) return
+      weatherTime = now() + (weather.stale ? 60000 : p.interval * 60000)
+      weather.alerts = currentAlerts(weather.alerts ?? [])
+      const messages = changes.update(p, weather)
+      if (messages.length) notify(messages.slice(0, 3).join('　·　'))
+      publish({ weather, weatherError: undefined })
+    } catch {
+      if (weatherJob !== job) return
+      weatherTime = now() + 60000
+      if (data.weather) data.weather.stale = true
+      publish({ weatherError: '天气暂不可用，稍后重试' })
+    } finally {
+      if (weatherJob === job) weatherJob = undefined
+    }
+  }
+  async function refreshLimits(p: Prefs) {
+    quotaJob = true
+    try {
+      const rows = await (deps.limits ?? limits)()
+      limitTime = now() + 120000
+      publish({ limits: rows })
+    } catch {
+      limitTime = now() + 60000
+    } finally {
+      quotaJob = false
+    }
+  }
+  function sampleDevice(p: Prefs) {
+    if (!p.device) return
+    const next = readUsage()
+    if (next.total > last.total)
+      data.cpu = Math.round(100 * (1 - (next.idle - last.idle) / (next.total - last.total)))
+    last = next
+    data.mem = readMemory()
+  }
+  async function sampleMedia(p: Prefs) {
+    if (!mediaJob && (p.music || p.device)) {
+      mediaJob = true
+      try {
+        if (p.music) playback(await bridge.run('status'))
+        if (p.device && active && tick++ % 2 === 0) publish({ gpu: (await bridge.run('gpu')).gpu })
+      } catch {
+        // A lost bridge reports an error through its own response; ignore unexpected rejections.
+      } finally {
+        mediaJob = false
+      }
+    }
   }
   async function sample() {
     if (!prefs) return
     const p = prefs,
-      now = Date.now(),
+      time = now(),
       location = JSON.stringify([
         p.weather,
         p.weatherSource,
@@ -88,60 +173,21 @@ export function widgets(send: (d: WidgetData) => void, notify: (s: string) => vo
       delete data.weatherError
     }
     const monitor = p.rainChanges || (p.weatherSource === 'xiaomi' && p.weatherAlerts)
-    if (p.weather && (active || monitor) && !weatherJob && now >= weatherTime) {
-      const job = (weatherJob = {})
-      forecast(p)
-        .then((weather) => {
-          if (weatherJob !== job) return
-          weatherTime = Date.now() + (weather.stale ? 60000 : p.interval * 60000)
-          weather.alerts = currentAlerts(weather.alerts ?? [])
-          const messages = changes.update(p, weather)
-          if (messages.length) notify(messages.slice(0, 3).join('　·　'))
-          publish({ weather, weatherError: undefined })
-        })
-        .catch(() => {
-          if (weatherJob !== job) return
-          weatherTime = Date.now() + 60000
-          if (data.weather) data.weather.stale = true
-          publish({ weatherError: '天气暂不可用，稍后重试' })
-        })
-        .finally(() => {
-          if (weatherJob === job) weatherJob = undefined
-        })
-    }
+    if (p.weather && (active || monitor) && !weatherJob && time >= weatherTime) void refreshWeather(p)
     if (!active) return
-    if (p.quota && !quotaJob && now >= limitTime) {
-      quotaJob = true
-      limits()
-        .then((limits) => {
-          limitTime = Date.now() + 120000
-          publish({ limits })
-        })
-        .finally(() => (quotaJob = false))
-    }
-    if (p.device) {
-      const next = usage()
-      if (next.total > last.total)
-        data.cpu = Math.round(100 * (1 - (next.idle - last.idle) / (next.total - last.total)))
-      last = next
-      data.mem = Math.round(100 * (1 - freemem() / totalmem()))
-    }
+    if (p.quota && !quotaJob && time >= limitTime) void refreshLimits(p)
+    sampleDevice(p)
     publish({})
-    if (!mediaJob && (p.music || p.device)) {
-      mediaJob = true
-      try {
-        if (p.music) playback(await bridge.run('status'))
-        if (p.device && active && tick++ % 2 === 0) publish({ gpu: (await bridge.run('gpu')).gpu })
-      } finally {
-        mediaJob = false
-      }
-    }
+    await sampleMedia(p)
   }
-  const timer = setInterval(sample, 2500)
+  const timer = (deps.setTimer ?? setInterval)(() => void sample(), 2500) as NodeJS.Timeout
   return {
     visible(v: boolean) {
       active = v
-      if (active) void sample()
+      if (active) {
+        force = true
+        void sample()
+      }
     },
     configure(p: Prefs) {
       if (!p.music || p.onlineLyrics !== prefs?.onlineLyrics) {
@@ -152,9 +198,37 @@ export function widgets(send: (d: WidgetData) => void, notify: (s: string) => vo
       prefs = p
       void sample()
     },
+    // P13: one component refreshes without touching the others or the Dock window.
+    async retry(kind: WidgetKind): Promise<Result<null>> {
+      if (!active || !prefs) return fail('DENIED', '请先显示 Dock')
+      if (!prefs[kind]) return fail('DENIED', '该组件未开启')
+      if (kind === 'weather') {
+        if (weatherJob) return fail('CONFLICT', '天气正在刷新')
+        weatherTime = 0
+        void refreshWeather(prefs)
+      } else if (kind === 'quota') {
+        if (quotaJob) return fail('CONFLICT', '额度正在刷新')
+        void refreshLimits(prefs)
+      } else if (kind === 'device') {
+        if (mediaJob) return fail('CONFLICT', '设备状态正在刷新')
+        sampleDevice(prefs)
+        publish({})
+      } else {
+        if (mediaJob) return fail('CONFLICT', '媒体状态正在刷新')
+        mediaJob = true
+        try {
+          playback(await bridge.run('status'))
+        } catch {
+          // Reported through the media payload on the next regular sample.
+        } finally {
+          mediaJob = false
+        }
+      }
+      return ok(null)
+    },
     async media(action: unknown) {
       if (!active || !prefs.music) return fail('DENIED', '音乐面板未开启')
-      if (action === 'open') return openMusic()
+      if (action === 'open') return openMusic(prefs)
       if (action && typeof action === 'object' && 'seekMs' in action && 'trackId' in action) {
         const m = data.media
         const ms = action.seekMs
@@ -187,7 +261,7 @@ export function widgets(send: (d: WidgetData) => void, notify: (s: string) => vo
     dispose() {
       active = false
       weatherJob = undefined
-      clearInterval(timer)
+      ;(deps.clearTimer ?? clearInterval)(timer)
       lookup?.abort()
       bridge.close()
     },

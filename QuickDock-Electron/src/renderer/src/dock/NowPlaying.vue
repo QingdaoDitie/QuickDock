@@ -2,6 +2,7 @@
 import { computed, ref, onUnmounted, watch } from 'vue'
 import { AudioLines, SkipBack, SkipForward, Play, Pause, ChevronsUpDown } from '@lucide/vue'
 import type { WidgetData } from '../../../shared/contracts'
+import { lyricAt } from '../../../shared/draftTools'
 const props = defineProps<{ media?: WidgetData['media'] }>()
 const api = window.quickDock
 const now = ref(Date.now())
@@ -36,12 +37,16 @@ const position = computed(() => {
   const elapsed = m?.playing ? Math.max(0, now.value - (m.sampledAt || now.value)) / 1000 : 0
   return Math.min(m?.duration || 0, (m?.position || 0) + elapsed * (m?.rate ?? 1))
 })
-const lyric = computed(() => {
-  const lines = props.media?.lyrics || []
-  let i = lines.length
-  while (i && lines[i - 1].time > position.value) i--
-  return lines[i - 1]?.text
+// P57: a display-only offset for the current track. Positive shows lines earlier.
+const offset = ref(0)
+watch(track, () => {
+  preview.value = undefined
+  offset.value = 0
 })
+const lyric = computed(() => lyricAt(props.media?.lyrics || [], position.value, offset.value))
+function shiftLyrics(delta: number) {
+  offset.value = Math.max(-10, Math.min(10, Math.round((offset.value + delta) * 10) / 10))
+}
 const verse = ref<HTMLElement>()
 const shift = ref(0)
 watch(
@@ -91,6 +96,13 @@ function clock(s: number) {
               ? '系统媒体暂不可用'
               : '在支持系统媒体控制的播放器中播放一首歌'
         }}
+      </div>
+      <div v-if="media?.lyrics?.length" class="offset" title="只影响歌词显示，不改变播放位置或歌词文件">
+        <button type="button" data-offset="-0.5" title="歌词延后 0.5 秒" @click="shiftLyrics(-0.5)">延后</button>
+        <button type="button" data-offset="0" title="复位歌词偏移" :disabled="!offset" @click="offset = 0">
+          {{ offset ? (offset > 0 ? '提前 ' : '延后 ') + Math.abs(offset) + ' 秒' : '歌词同步' }}
+        </button>
+        <button type="button" data-offset="0.5" title="歌词提前 0.5 秒" @click="shiftLyrics(0.5)">提前</button>
       </div>
     </div>
     <div v-if="media?.connected" class="controls">
@@ -231,6 +243,21 @@ function clock(s: number) {
 .artist,
 .timeline {
   font-size: 12px;
+  color: var(--onSurfaceVariant);
+}
+.offset {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--onSurfaceVariant);
+}
+.offset button {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 400;
   color: var(--onSurfaceVariant);
 }
 .controls {

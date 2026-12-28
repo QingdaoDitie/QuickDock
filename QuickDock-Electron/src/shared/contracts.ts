@@ -9,6 +9,9 @@ export type Item = {
   admin?: boolean
   append?: boolean
   icon?: string
+  aliases?: string
+  tags?: string
+  shortcut?: string
 }
 export type Check = { state: 'ok' | 'missing' | 'unknown'; message: string }
 export type Tool = { id: string; name: string; path: string; enabled: boolean; icon?: string }
@@ -51,6 +54,16 @@ export type Prefs = {
   expandMs: number
   collapseMs: number
   previewMs: number
+  followSystem: boolean
+  lockLayout: boolean
+  searchShortcut: string
+  playerPath: string
+  scanExclude: string
+  widgetOrder: string
+  compactWidgets: boolean
+  alwaysShowLabels: boolean
+  largeTargets: boolean
+  hoverStrength: 'light' | 'strong'
 }
 export type WidgetData = {
   cpu?: number
@@ -111,9 +124,18 @@ export type Snapshot = {
 export type FailureCode = 'INVALID' | 'CONFLICT' | 'IO' | 'DENIED' | 'LAUNCH' | 'NOT_FOUND'
 export type Result<T> = { ok: true; value: T } | { ok: false; code: FailureCode; message: string }
 export type EditorMode = 'previous' | 'add' | 'manage' | 'search' | 'settings'
+// Sent to an open editor to focus an entry, optionally starting a follow-up action.
+export type EditorRequest = { select?: string; action?: 'icon' }
+export type EditOptions = EditorRequest & { mode: EditorMode }
+export type TileAction = 'edit' | 'folder' | 'copy' | 'icon' | 'remove'
+export type WidgetKind = 'weather' | 'device' | 'music' | 'quota'
 export type Picker = 'app' | 'folder' | 'workingDirectory' | 'icon'
 export type DockMotion = { visible: boolean; token: number }
 export type Unsubscribe = () => void
+// The editor is the authority on unsaved edits; the main process only caches what it last reported.
+// instanceId distinguishes editor instances and version increments on every draft edit.
+export type DraftToken = { instanceId: string; version: number }
+export type DraftState = DraftToken & { dirty: boolean; saving: boolean; attemptId?: string }
 
 export type UpdateState = {
   version: string
@@ -122,22 +144,36 @@ export type UpdateState = {
   message: string
 }
 export interface QuickDockAPI {
-  update(action: 'status' | 'check' | 'download' | 'install' | 'releases'): Promise<Result<UpdateState>>
+  update(action: 'status' | 'check' | 'download' | 'install' | 'releases', draft?: DraftToken): Promise<Result<UpdateState>>
   snapshot(): Promise<Result<Snapshot>>
   save(input: { revision: number; items: Item[]; prefs?: Prefs }): Promise<Result<Snapshot>>
   launch(id: string): Promise<Result<null>>
-  edit(mode: EditorMode): Promise<Result<null>>
+  edit(mode: EditorMode, options?: EditorRequest): Promise<Result<null>>
+  showInFolder(path: string): Promise<Result<null>>
+  copyText(text: string): Promise<Result<null>>
+  widgetRetry(kind: WidgetKind): Promise<Result<null>>
+  shortcutProbe(accelerator: string, ownerId?: string): Promise<Result<{ available: boolean; reason: string }>>
+  exportDiagnostics(category?: string): Promise<Result<boolean>>
+  previewDiagnostics(category?: string): Promise<Result<{ text: string; count: number }>>
+  playerTest(path: string): Promise<Result<null>>
+  tileAction(id: string, action: TileAction): Promise<Result<null>>
   pick(kind: Picker): Promise<Result<string | null>>
   check(item: Item): Promise<Result<Check>>
   editorMode(): Promise<Result<EditorMode>>
   windowAction(action: 'minimize' | 'toggleMaximize'): Promise<Result<null>>
   onMaximized(fn: (maximized: boolean) => void): Unsubscribe
   closeEditor(): Promise<Result<null>>
+  setDraftState(state: DraftState): Promise<Result<null>>
   onSnapshot(fn: (s: Snapshot) => void): Unsubscribe
   onMotion(fn: (m: DockMotion) => void): Unsubscribe
   onToast(fn: (text: string) => void): Unsubscribe
   onEditorMode(fn: (mode: EditorMode) => void): Unsubscribe
+  onEditorRequest(fn: (request: EditorRequest) => void): Unsubscribe
+  onSyncDraft(fn: () => void): Unsubscribe
+  onPermitDiscard(fn: (permit: DraftToken & { expiresAt: number }) => void): Unsubscribe
+  onPrepareDiscard(fn: (request: { attemptId: string; instanceId: string; version: number }) => void): Unsubscribe
   onDropItems(fn: (items: Item[]) => void): Unsubscribe
+  onRemoveItem(fn: (id: string) => void): Unsubscribe
   onTools(fn: () => void): Unsubscribe
   panel(height: number): Promise<Result<null>>
   reorderTools(input: { from: string; to: string; revision: number }): Promise<Result<null>>
@@ -147,7 +183,8 @@ export interface QuickDockAPI {
   scan(
     root?: string,
     upscale?: boolean,
-  ): Promise<Result<{ root: string; tools: Tool[]; icons: Record<string, string> } | null>>
+    exclude?: string,
+  ): Promise<Result<{ root: string; tools: Tool[]; icons: Record<string, string>; skipped: { rule: string; count: number }[] } | null>>
   login(enabled: boolean): Promise<Result<boolean>>
   drop(files: File[]): Promise<Result<Item[]>>
   exportConfig(): Promise<Result<boolean>>

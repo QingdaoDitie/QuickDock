@@ -30,6 +30,8 @@ pnpm typecheck
 pnpm test
 pnpm build
 pnpm exec electron tests/clean.cjs
+# 有交互式桌面时可继续运行 10 项窗口回归清单：
+pnpm test:window
 ```
 
 按改动范围补充验证。调整工具扫描时，先启用 A、B，再增加 E 并重新扫描，确认 A、B 仍启用且 E 关闭。修改配置时验证取消导入不覆盖原值。涉及媒体、天气或安装向导时，在 PR 中注明实际环境、已验证行为与未覆盖部分。更多命令见[使用手册](QuickDock-Electron/README.md#开发)。

@@ -1,21 +1,28 @@
 import { readFile, writeFile } from 'node:fs/promises'
-import { app, globalShortcut } from 'electron'
+import { existsSync } from 'node:fs'
+import { app, clipboard, dialog, shell } from 'electron'
 import { installed, loginEnabled } from '../profile'
-import { update } from '../updates'
+import { installingUpdate, update } from '../updates'
 import { previousDraft } from '../config/previous'
+import { exclusionMatcher, splitRules } from '../../shared/draftTools'
 import { toolKey } from '../../shared/prefs'
 import { layout } from '../dock/controller'
 import { encode, decode } from '../config/codec'
 import { scan, dropped, loadIcon, toolItem } from '../config/imported'
 import { widgets } from '../widgets'
+import { playerProblem } from '../widgets/media'
 import { cities } from '../widgets/weather'
 import type { readImported } from '../config/imported'
-import { ipcMain, dialog, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron'
+import { ipcMain, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron'
 import type { Windows, Role } from '../windows/factory'
 import type { ConfigStore } from '../config/store'
-import type { Snapshot } from '../../shared/contracts'
-import { normalizeItem, ok, fail, errorText, validId } from '../../shared/model'
-import { check, launch } from '../launch/launch'
+import type { Diagnostics } from '../diagnostics'
+import type { Shortcuts } from '../shortcuts'
+import type { DraftState, DraftToken, EditorMode, EditorRequest, Snapshot, TileAction } from '../../shared/contracts'
+import { normalizeItem, ok, fail, errorText, validId, displayName } from '../../shared/model'
+import { acceleratorProblem, formatAccelerator, normalizeAccelerator } from '../../shared/shortcuts'
+import { check, launch, expandEnv } from '../launch/launch'
+import { refreshChecks } from './refreshChecks'
 
 export function registerIpc(
   w: Windows,
@@ -24,18 +31,64 @@ export function registerIpc(
   imported: Awaited<ReturnType<typeof readImported>>,
   relocate: () => void,
   preview: () => void,
+  services: { shortcuts: Shortcuts; diagnostics: Diagnostics },
 ) {
+  const { shortcuts, diagnostics } = services
   const channels: string[] = []
   const launching = new Set<string>()
   let snapshot = imported.decorate(store.current())
   const dashboard = widgets((data) => w.send('dock', 'widgets', data), w.toast)
+  let previousShortcut = ''
+  async function launchItem(id: unknown) {
+    const item = validId(id) && snapshot.items.find((x) => x.id === id)
+    if (!item) return fail('NOT_FOUND', '入口不存在')
+    if (launching.has(item.id)) return fail('CONFLICT', '正在启动')
+    launching.add(item.id)
+    try {
+      const result = await launch(item)
+      if (result.ok) hide()
+      else w.toast(result.message)
+      refresh()
+      return result
+    } finally {
+      launching.delete(item.id)
+    }
+  }
   const applySettings = () => {
     layout.prefs = snapshot.prefs!
     layout.count = snapshot.items.length
     dashboard.configure(layout.prefs)
-    globalShortcut.unregisterAll()
-    if (layout.prefs.shortcut && !globalShortcut.register(layout.prefs.shortcut, preview))
-      w.toast('快捷键已被占用')
+    const p = layout.prefs
+    // One list for every global shortcut, so our own bindings never fight each other.
+    const bindings = [
+      { id: 'preview', label: '唤出 Dock', accelerator: p.shortcut, action: preview },
+      {
+        id: 'search',
+        label: '快速搜索',
+        accelerator: p.searchShortcut,
+        action: () => w.openEditor('search'),
+      },
+      ...snapshot.items
+        .filter((x) => x.shortcut)
+        .map((x) => ({
+          id: x.id,
+          label: '入口“' + displayName(x) + '”',
+          accelerator: x.shortcut!,
+          action: () => void launchItem(x.id),
+        })),
+    ]
+    const failures = shortcuts.apply(bindings)
+    const previewFailed = failures.find((f) => f.id === 'preview')
+    // The Dock hotkey falls back to the binding that worked before a failed change.
+    if (previewFailed && previousShortcut && previousShortcut !== previewFailed.accelerator)
+      shortcuts.fallback({ id: 'preview', label: '唤出 Dock', accelerator: previousShortcut, action: preview })
+    else if (!previewFailed) previousShortcut = p.shortcut
+    for (const f of failures) {
+      w.toast(
+        f.label + '的快捷键 ' + formatAccelerator(f.accelerator) + ' 不可用：' + f.reason + '，其他快捷键不受影响',
+      )
+      diagnostics.record('shortcut', 'shortcut.failed', { detail: { owner: f.id, reason: f.reason } })
+    }
     const source = snapshot
     void (async () => {
       for (const item of source.items) {
@@ -62,19 +115,7 @@ export function registerIpc(
   function refresh() {
     if (refreshJob) return
     const source = snapshot
-    const queue = source.items.slice()
-    const worker = async () => {
-      while (queue.length && source === snapshot) {
-        const item = queue.shift()!
-        const result = await check(item)
-        if (source === snapshot) {
-          snapshot.checks[item.id] = result
-          publish()
-        }
-      }
-    }
-    refreshJob = Promise.all([worker(), worker()])
-      .then(() => {})
+    refreshJob = refreshChecks(source, check, () => source === snapshot, publish)
       .finally(() => {
         refreshJob = undefined
         if (source !== snapshot) refresh()
@@ -83,15 +124,24 @@ export function registerIpc(
   function role(e: IpcMainInvokeEvent | IpcMainEvent) {
     if (e.senderFrame === e.sender.mainFrame) return w.role(e.sender)
   }
-  function handle(name: string, allowed: Role[], action: (input: unknown, caller: Role) => unknown) {
+  function handle(
+    name: string,
+    allowed: Role[],
+    action: (input: unknown, caller: Role, extra: unknown[]) => unknown,
+  ) {
     const channel = 'qd:' + name
     channels.push(channel)
-    ipcMain.handle(channel, async (e, value: unknown) => {
+    ipcMain.handle(channel, async (e, value: unknown, ...extra: unknown[]) => {
+      let r: Role | undefined
       try {
-        const r = role(e)
-        if (!r || !allowed.includes(r)) return fail('DENIED', '调用来源无效')
-        return await action(value, r)
+        r = role(e)
+        if (!r || !allowed.includes(r)) {
+          diagnostics.record('ipc', 'ipc.denied', { role: r ?? 'main', detail: { channel: name } })
+          return fail('DENIED', '调用来源无效')
+        }
+        return await action(value, r, extra)
       } catch (e) {
+        diagnostics.record('ipc', 'ipc.invalid', { role: r, detail: { channel: name } })
         return fail('INVALID', errorText(e))
       }
     })
@@ -115,6 +165,18 @@ export function registerIpc(
     if (!result.ok) w.toast(result.message)
     return result
   })
+  handle('widgetRetry', ['dock'], async (kind) => {
+    if (kind !== 'weather' && kind !== 'device' && kind !== 'music' && kind !== 'quota')
+      return fail('INVALID', '组件无效')
+    const result = await dashboard.retry(kind)
+    diagnostics.record('widget', 'widget.retry', {
+      role: 'dock',
+      detail: { kind },
+      result: result.ok ? 'accepted' : result.code.toLowerCase(),
+    })
+    if (!result.ok && result.code !== 'DENIED') w.toast(result.message)
+    return result
+  })
   const launchingTools = new Set<string>()
   handle('tool', ['dock', 'editor'], async (id) => {
     const tool = snapshot.prefs!.tools.find((t) => t.enabled && t.id === id)
@@ -127,8 +189,9 @@ export function registerIpc(
     return result
   })
   let chosenRoot = ''
-  async function scanWithIcons(root: string, upscale: boolean) {
-    const result = await scan(root)
+  async function scanWithIcons(root: string, upscale: boolean, exclude: string) {
+    const rules = splitRules(exclude)
+    const result = await scan(root, rules.length ? exclusionMatcher(exclude) : undefined)
     const icons = await imported.toolIcons.refresh(
       result.tools.map((t) => t.path),
       upscale,
@@ -141,16 +204,15 @@ export function registerIpc(
     if (source === snapshot) publish()
     return ok({ ...result, icons })
   }
+  const localRoot = (root: unknown): root is string =>
+    typeof root === 'string' && /^[a-z]:[\\/]/i.test(root)
   handle('scan', ['editor'], async (input) => {
-    const { root, upscale } = input as { root?: unknown; upscale?: boolean }
+    const { root, upscale, exclude } = input as { root?: unknown; upscale?: unknown; exclude?: unknown }
+    const rules = typeof exclude === 'string' ? exclude.slice(0, 1024) : ''
     if (root) {
-      if (
-        typeof root !== 'string' ||
-        (root !== snapshot.prefs?.root && root !== chosenRoot) ||
-        !/^[a-z]:[\\/]/i.test(root)
-      )
+      if (!localRoot(root) || (root !== snapshot.prefs?.root && root !== chosenRoot))
         return fail('INVALID', '请先选择本机工具目录')
-      return scanWithIcons(root, upscale === true)
+      return scanWithIcons(root, upscale === true, rules)
     }
     const choice = await dialog.showOpenDialog(w.editor()!, {
       properties: ['openDirectory'],
@@ -158,8 +220,8 @@ export function registerIpc(
     })
     if (choice.canceled) return ok(null)
     chosenRoot = choice.filePaths[0]
-    if (!/^[a-z]:[\\/]/i.test(chosenRoot)) return fail('INVALID', '请选择本机工具目录')
-    return scanWithIcons(chosenRoot, upscale === true)
+    if (!localRoot(chosenRoot)) return fail('INVALID', '请选择本机工具目录')
+    return scanWithIcons(chosenRoot, upscale === true, rules)
   })
   handle('city', ['editor'], async (input) => {
     const { name, source } = input as { name: unknown; source: unknown }
@@ -169,7 +231,7 @@ export function registerIpc(
     return ok(await cities(name.trim(), source))
   })
   handle('icon', ['editor'], async (input) => {
-    const { path, upscale, itemId } = input as { path: unknown; upscale?: unknown; itemId?: unknown }
+    const { path, upscale, itemId } = input as { path?: unknown; upscale?: unknown; itemId?: unknown }
     if (typeof path !== 'string') return ok('')
     if (itemId == null && /\.(exe|lnk)$/i.test(path))
       return ok(await imported.toolIcons.get(path, upscale === true))
@@ -180,6 +242,20 @@ export function registerIpc(
         : await loadIcon(path, upscale === true),
     )
   })
+  // Locking the layout only guards direct Dock writes; the editor draft is the explicit path.
+  async function confirmLocked(count: number) {
+    if (!snapshot.prefs?.lockLayout) return true
+    const { response } = await dialog.showMessageBox({
+      type: 'question',
+      buttons: ['取消', '仍然修改'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      message: '布局已锁定',
+      detail: '这会直接改变主栏的 ' + count + ' 项内容。仍然修改？解锁可在设置的“唤出与动画”中进行。',
+    })
+    return response === 1
+  }
   const newDrops = new Map<string, Snapshot['items'][number]>()
   handle('drop', ['dock', 'editor'], async (files, caller) => {
     if (!Array.isArray(files) || files.length > 32 || files.some((f) => typeof f !== 'string'))
@@ -193,13 +269,29 @@ export function registerIpc(
       hide()
       return ok([])
     }
+    if (!(await confirmLocked(rows.length)))
+      return fail('DENIED', '布局已锁定，未添加。可在设置中解锁后再试')
     newDrops.clear()
     for (const row of rows) newDrops.set(row.id, row)
     return ok(rows)
   })
-  handle('update', ['editor'], async (action) => {
+  handle('update', ['editor'], async (action, _caller, extra) => {
     if (saving && action === 'install') return fail('CONFLICT', '请等待保存完成')
-    return ok(await update(action))
+    let draft: DraftToken | undefined
+    if (action === 'install') {
+      const d = extra[0] as Partial<DraftToken> | undefined
+      if (
+        !d ||
+        typeof d.instanceId !== 'string' ||
+        !d.instanceId ||
+        d.instanceId.length > 64 ||
+        !Number.isSafeInteger(d.version) ||
+        d.version! < 0
+      )
+        return fail('INVALID', '草稿状态已变化，请重新确认安装')
+      draft = { instanceId: d.instanceId, version: d.version! }
+    }
+    return ok(await update(action, draft))
   })
   handle('login', ['editor'], (value) => {
     if (typeof value !== 'boolean' || !installed) return fail('INVALID', '请在安装版设置开机启动')
@@ -253,10 +345,14 @@ export function registerIpc(
     return ok({ ...source, icons })
   })
   handle('editorMode', ['editor'], () => ok(w.mode()))
-  handle('edit', ['dock'], (mode) => {
-    if (mode !== 'add' && mode !== 'manage' && mode !== 'search' && mode !== 'settings')
-      return fail('INVALID', '操作无效')
-    w.openEditor(mode)
+  const modes: EditorMode[] = ['add', 'manage', 'search', 'settings']
+  handle('edit', ['dock'], (mode, _caller, [options]) => {
+    if (!modes.includes(mode as EditorMode)) return fail('INVALID', '操作无效')
+    const { select, action } = (options ?? {}) as EditorRequest
+    if (select !== undefined && !(validId(select) && snapshot.items.some((x) => x.id === select)))
+      return fail('INVALID', '入口不存在')
+    if (action !== undefined && action !== 'icon') return fail('INVALID', '操作无效')
+    w.edit(mode as EditorMode, { select, action })
     return ok(null)
   })
   handle('windowAction', ['editor'], (action) => {
@@ -266,6 +362,23 @@ export function registerIpc(
       if (win.isMaximized()) win.unmaximize()
       else win.maximize()
     } else return fail('INVALID', '操作无效')
+    return ok(null)
+  })
+  handle('setDraftState', ['editor'], (input) => {
+    const state = input as DraftState
+    if (
+      typeof state?.dirty !== 'boolean' ||
+      typeof state?.saving !== 'boolean' ||
+      typeof state?.instanceId !== 'string' ||
+      !state.instanceId ||
+      state.instanceId.length > 64 ||
+      !Number.isSafeInteger(state.version) ||
+      state.version < 0 ||
+      (state.attemptId !== undefined &&
+        (typeof state.attemptId !== 'string' || !state.attemptId || state.attemptId.length > 64))
+    )
+      return fail('INVALID', '草稿状态无效')
+    w.draftState(state)
     return ok(null)
   })
   handle('closeEditor', ['editor'], () => {
@@ -313,7 +426,108 @@ export function registerIpc(
     )
     return result
   })
+  const localFile = (value: unknown): value is string =>
+    typeof value === 'string' && /^[a-z]:[\\/]|^\\\\/i.test(value)
+  handle('showInFolder', ['dock', 'editor'], async (input) => {
+    const path = localFile(input) ? expandEnv(input) : ''
+    if (!path || !existsSync(path)) return fail('NOT_FOUND', '路径不存在，可能已移动或需要联网访问')
+    shell.showItemInFolder(path)
+    return ok(null)
+  })
+  handle('copyText', ['dock', 'editor'], (input) => {
+    if (typeof input !== 'string' || !input || input.length > 4096) return fail('INVALID', '内容无效')
+    clipboard.writeText(input)
+    return ok(null)
+  })
+  handle('shortcutProbe', ['editor'], (input, _caller, [ownerId]) => {
+    if (acceleratorProblem(input)) return fail('INVALID', acceleratorProblem(input))
+    if (ownerId !== undefined && typeof ownerId !== 'string') return fail('INVALID', '入口无效')
+    const accelerator = normalizeAccelerator(input)
+    if (!accelerator) return ok({ available: true, reason: '' })
+    // The draft's own bindings are judged in the renderer; here the live configuration counts.
+    const reserved: { id: string; label: string; shortcut: string }[] = [
+      ...(ownerId === 'search' ? [] : [{ id: 'search', label: '快速搜索', shortcut: snapshot.prefs?.searchShortcut ?? '' }]),
+      ...(ownerId === 'preview' ? [] : [{ id: 'preview', label: '唤出 Dock', shortcut: snapshot.prefs?.shortcut ?? '' }]),
+      ...snapshot.items
+        .filter((x) => x.shortcut && x.id !== ownerId)
+        .map((x) => ({ id: x.id, label: '入口“' + displayName(x) + '”', shortcut: x.shortcut! })),
+    ]
+    const conflict = reserved.find((r) => r.shortcut === accelerator)
+    if (conflict) return ok({ available: false, reason: '与“' + conflict.label + '”的快捷键冲突' })
+    return ok(shortcuts.probe(accelerator, ownerId as string | undefined))
+  })
+  handle('playerTest', ['editor'], async (input) => {
+    if (typeof input !== 'string' || input.length > 2048) return fail('INVALID', '路径无效')
+    const problem = await playerProblem(input)
+    return problem ? fail('INVALID', problem) : ok(null)
+  })
+  const diagCategories = [
+    'startup',
+    'window',
+    'renderer',
+    'save',
+    'update',
+    'launch',
+    'widget',
+    'shortcut',
+    'ipc',
+  ] as const
+  const categoryOf = (value: unknown) => {
+    if (value === undefined || value === '' || value === 'all') return undefined
+    return (diagCategories as readonly string[]).includes(String(value))
+      ? (value as (typeof diagCategories)[number])
+      : null
+  }
+  handle('previewDiagnostics', ['editor'], (input) => {
+    const category = categoryOf(input)
+    if (category === null) return fail('INVALID', '诊断类别无效')
+    const text = diagnostics.preview(category)
+    return ok({ text: text || '当前类别暂无诊断记录', count: category ? diagnostics.entries(category).length : diagnostics.entries().length })
+  })
+  handle('exportDiagnostics', ['editor'], async (input) => {
+    const category = categoryOf(input)
+    if (category === null) return fail('INVALID', '诊断类别无效')
+    const result = await dialog.showSaveDialog(w.editor()!, {
+      defaultPath: 'QuickDock-diagnostics.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    })
+    if (result.canceled || !result.filePath) return ok(false)
+    await diagnostics.dispose()
+    await writeFile(result.filePath, diagnostics.export(category))
+    return ok(true)
+  })
+  const tileActions: TileAction[] = ['edit', 'folder', 'copy', 'icon', 'remove']
+  handle('tileAction', ['dock'], async (id, _caller, [action]) => {
+    if (!tileActions.includes(action as TileAction)) return fail('INVALID', '操作无效')
+    const item = validId(id) && snapshot.items.find((x) => x.id === id)
+    if (!item) return fail('NOT_FOUND', '入口不存在')
+    if (action === 'folder') {
+      if (!localFile(item.target) || item.type === 'Url')
+        return fail('INVALID', '该入口没有可打开的本地位置')
+      const path = expandEnv(item.target)
+      if (!existsSync(path)) return fail('NOT_FOUND', '路径不存在，可能已移动')
+      shell.showItemInFolder(path)
+    } else if (action === 'copy') clipboard.writeText(item.target)
+    else if (action === 'remove') {
+      if (w.editor()) {
+        // Never write past an open draft; the removal becomes part of it.
+        if (saving) return fail('CONFLICT', '正在保存，请稍后再移除')
+        w.send('editor', 'removeItem', item.id)
+        w.openEditor('manage')
+        hide()
+        return ok(null)
+      }
+      if (!(await confirmLocked(1))) return fail('DENIED', '布局已锁定，未移除')
+      const result = await commit(
+        { revision: snapshot.revision, items: snapshot.items.filter((x) => x.id !== item.id) },
+        'dock',
+      )
+      return result.ok ? ok(null) : result
+    } else w.edit('manage', { select: item.id, action: action === 'icon' ? 'icon' : undefined })
+    return ok(null)
+  })
   handle('reorderTools', ['dock'], async (data) => {
+    if (installingUpdate()) return fail('CONFLICT', '正在安装更新，无法保存')
     const { from, to, revision } = data as { from: string; to: string; revision: number }
     if (saving || revision !== snapshot.revision) return fail('CONFLICT', '工具已改变，请重试')
     const prefs = structuredClone(snapshot.prefs!)
@@ -321,10 +535,12 @@ export function registerIpc(
     const b = prefs.tools.findIndex((t) => t.enabled && t.id === to)
     if (a < 0 || b < 0) return fail('NOT_FOUND', '未找到工具')
     prefs.tools.splice(b, 0, prefs.tools.splice(a, 1)[0])
-    saving = true
-    try {
+    return withWrite(async () => {
       const result = await store.save({ revision, items: snapshot.items, prefs })
-      if (!result.ok) return result
+      if (!result.ok) {
+        diagnostics.record('save', 'save.failed', { role: 'dock', detail: { code: result.code } })
+        return result
+      }
       snapshot = {
         ...result.value,
         icons: snapshot.icons,
@@ -334,13 +550,45 @@ export function registerIpc(
       }
       layout.prefs = prefs
       publish()
+      diagnostics.record('save', 'save.done', { role: 'dock' })
       return ok(null)
-    } finally {
-      saving = false
-    }
+    })
   })
   let saving = false
+  // Every write that must hold the editor open goes through here, so close and quit
+  // guards see the same state no matter which handler started the write.
+  async function withWrite<T>(work: () => Promise<T>): Promise<T> {
+    saving = true
+    w.saving(true)
+    try {
+      return await work()
+    } finally {
+      saving = false
+      w.saving(false)
+    }
+  }
+  async function commit(input: Partial<Snapshot>, caller: Role) {
+    return withWrite(async () => {
+      const result = await store.save({
+        revision: input.revision!,
+        items: input.items!,
+        prefs: input.prefs ?? snapshot.prefs,
+      })
+      if (result.ok) {
+        snapshot = imported.decorate(result.value)
+        applySettings()
+        relocate()
+        publish()
+        refresh()
+        diagnostics.record('save', 'save.done', { role: caller })
+      } else {
+        diagnostics.record('save', 'save.failed', { role: caller, detail: { code: result.code } })
+      }
+      return result
+    })
+  }
   handle('save', ['editor', 'dock'], async (data, caller) => {
+    if (installingUpdate()) return fail('CONFLICT', '正在安装更新，无法保存')
     if (saving) return fail('CONFLICT', '正在保存')
     const input = data as Partial<Snapshot>
     if (!Number.isSafeInteger(input?.revision) || !Array.isArray(input.items))
@@ -355,47 +603,16 @@ export function registerIpc(
       })
       newDrops.clear()
     }
-    saving = true
-    w.saving(true)
-    try {
-      const result = await store.save({
-        revision: input.revision!,
-        items: input.items,
-        prefs: input.prefs ?? snapshot.prefs,
-      })
-      if (result.ok) {
-        snapshot = imported.decorate(result.value)
-        applySettings()
-        relocate()
-        publish()
-        refresh()
-      }
-      return result
-    } finally {
-      saving = false
-      w.saving(false)
-    }
+    return commit(input, caller)
   })
-  handle('launch', ['dock', 'editor'], async (id) => {
-    const item = validId(id) && snapshot.items.find((x) => x.id === id)
-    if (!item) return fail('NOT_FOUND', '入口不存在')
-    if (launching.has(item.id)) return fail('CONFLICT', '正在启动')
-    launching.add(item.id)
-    try {
-      const result = await launch(item)
-      if (result.ok) hide()
-      else w.toast(result.message)
-      refresh()
-      return result
-    } finally {
-      launching.delete(item.id)
-    }
-  })
+  handle('launch', ['dock', 'editor'], (id) => launchItem(id))
   return {
     refresh,
     visible: dashboard.visible,
+    // True while any guarded write is running; quitting must wait for it.
+    writing: () => saving,
     dispose() {
-      globalShortcut.unregisterAll()
+      shortcuts.dispose()
       dashboard.dispose()
       ipcMain.off('qd:ready', ready)
       for (const channel of channels) ipcMain.removeHandler(channel)

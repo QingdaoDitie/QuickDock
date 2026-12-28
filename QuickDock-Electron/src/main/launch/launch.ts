@@ -5,7 +5,7 @@ import { delimiter, extname, isAbsolute, join, resolve } from 'node:path'
 import type { Check, Item } from '../../shared/contracts'
 import { errorText, fail, ok, webUrl } from '../../shared/model'
 
-function expand(s: string) {
+export function expandEnv(s: string) {
   return s.replace(/%([^%]+)%/g, (_, key: string) => {
     const v = process.env[key]
     if (!v) throw Error('环境变量不存在：' + key)
@@ -18,10 +18,10 @@ async function resolveTarget(item: Item) {
     if (!webUrl(item.target)) throw Error('需要 http 或 https 网址')
     return { path: item.target, cwd: undefined }
   }
-  const cwd = item.type === 'Folder' ? undefined : expand(item.workingDirectory) || undefined
+  const cwd = item.type === 'Folder' ? undefined : expandEnv(item.workingDirectory) || undefined
   if (cwd && (!isAbsolute(cwd) || !(await stat(cwd).catch(() => null))?.isDirectory()))
     throw Error('工作目录不可用')
-  const target = expand(item.target)
+  const target = expandEnv(item.target)
   const folder = item.type === 'Folder'
   let path = target
   if (!isAbsolute(target)) {
@@ -96,7 +96,7 @@ export async function check(item: Item): Promise<Check> {
       // Only flag confirmed missing local files. Shell namespace links may have no file target.
       let target = ''
       try {
-        target = expand(shell.readShortcutLink(path).target)
+        target = expandEnv(shell.readShortcutLink(path).target)
       } catch {
         // Windows can still open special links that Electron cannot decode.
       }

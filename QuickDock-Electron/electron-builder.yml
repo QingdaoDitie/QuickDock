@@ -1,5 +1,6 @@
 appId: local.quickdock.desktop
 productName: QuickDock
+electronLanguages: [zh-CN, en-US]
 files:
   - out/main/**/*
   - out/preload/**/*

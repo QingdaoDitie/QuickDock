@@ -1,3 +1,4 @@
+import { app, net } from 'electron'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 export type Line = { time: number; text: string }
@@ -32,8 +33,9 @@ export async function findLyrics(
   }
   if (!online || !artist || signal.aborted) return []
   const query = new URLSearchParams({ track_name: title, artist_name: artist })
-  const r = await fetch('https://lrclib.net/api/search?' + query, {
-    headers: { 'User-Agent': 'QuickDock/0.5.0 (Windows desktop)' },
+  const r = await net.fetch('https://lrclib.net/api/search?' + query, {
+    headers: { 'User-Agent': `QuickDock/${app.getVersion()} (Windows desktop)` },
+    credentials: 'omit',
     signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
     redirect: 'error',
   })

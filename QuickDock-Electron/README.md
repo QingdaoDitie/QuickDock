@@ -1,8 +1,8 @@
-# QuickDock 2.0.0 · Windows x64
+# QuickDock 2.1.0 · Windows x64
 
-双击 `dist/2.0.0/QuickDock-Setup-2.0.0-x64.exe`，按向导选择安装目录。建议先从托盘退出正在运行的旧版。安装包包含系统媒体及 GPU 组件使用的 .NET 8 运行时，无需单独安装。包未签名。卸载程序默认保留用户数据。
+双击 `dist/2.1.0/QuickDock-Setup-2.1.0-x64.exe`，按向导选择安装目录。建议先从托盘退出正在运行的旧版。安装包包含系统媒体及 GPU 组件使用的 .NET 8 运行时，无需单独安装。包未签名。卸载程序默认保留用户数据。
 
-免安装版位于 `dist/2.0.0/win-unpacked`，移动时保留整个目录，入口为 QuickDock.exe。安装版、免安装版和开发版各自保存配置。关闭管理窗口后程序保留在托盘，右键托盘可退出。
+免安装版位于 `dist/2.1.0/win-unpacked`，移动时保留整个目录，入口为 QuickDock.exe。安装版、免安装版和开发版各自保存配置。关闭管理窗口后程序保留在托盘，右键托盘可退出。
 
 ## 安装、导入和更新
 
@@ -43,7 +43,7 @@
 
 配置目录为 `%APPDATA%\QuickDock\installed\profile`，免安装版和开发版将 installed 分别替换为 portable 和 development，可从托盘右键菜单打开。配置存储在 `quickdock.sqlite`，入口、工具、偏好及修订号分别保存在 entries、tools、settings 和 metadata 表。保存使用事务，写入前将上一版保存为 `quickdock.backup.json`。保存失败时不会提交部分修改。
 
-当前配置目录没有数据库和自动备份时会从同目录 config.json 读取数据，必要时使用 config.json.bak。旧 JSON 保留不动，之后编辑和保存只更新数据库及自动备份。已存在的数据库损坏或格式不兼容时，程序禁止覆盖。若数据库丢失，会优先尝试最近的 quickdock.backup.json。旧版程序不识别 SQLite，如需回退，先导出最新 JSON。
+当前配置目录没有数据库和自动备份时会从同目录 config.json 读取数据，必要时使用 config.json.bak。数据库 schema 为 v2（新增 aliases、tags、shortcut 列）；v1 数据库首次打开会自动升级到 v2，并在升级前把原始数据库复制为 `quickdock.sqlite.v1.bak`。已存在的数据库损坏或格式不兼容时，程序禁止覆盖。若数据库丢失，会优先尝试最近的 quickdock.backup.json，备份损坏再回退 config.json，全部不可读时锁定保存并提示恢复方法。旧版程序不识别 SQLite，如需回退，先导出最新 JSON，或在退出后用 `quickdock.sqlite.v1.bak` 恢复升级前的 v1 数据库。
 
 设置中的导入和导出继续使用 JSON，导入后需点击保存。JSON 不包含图标文件和工具程序。完整迁移请先退出程序，再备份整个配置目录，包含 imported-dock、icons 和 tool-icons-v1。跨机器迁移后请检查工具路径。
 
@@ -60,6 +60,10 @@
 - 编译后运行 `pnpm exec electron tests/drag.cjs` 可在隔离配置中验证快捷方式拖入。
 - pnpm smoke 编译并在隔离目录用本机迁移样本运行 Electron 窗口检查。需要本机已有迁移目录、至少两个入口与两个启用工具以及四个组件均开启。会请求天气、读取额度，并在临时目录生成本地截图，不发起播放或程序启动。
 - 编译后可用 `pnpm exec electron tests/smoke.cjs --xiaomi` 单独验证小米天气七天预报，使用隔离配置和北京示例坐标。
+- pnpm typecheck 运行主进程与渲染进程类型检查。
+- pnpm test 运行逻辑与故障注入单元测试（SQLite 迁移与强杀恢复、退出判定表、诊断脱敏、更新状态机、组件去重、草稿工具与拼音搜索等）。
+- pnpm test:window 在构建后按显式清单运行 10 项窗口回归；先执行 `pnpm test:window:probe` 探测交互式桌面，无桌面时退出码为 3（标为受阻而非通过）。可用 `--only editor-close` 按子串筛选、`--list` 查看清单。完整脚本用途与副作用清单见 [tests/README.md](tests/README.md)。
+- GitHub Actions CI 分三阶段：`check`（typecheck、单测、build）、`window`（`pnpm test:window`），以及只在推 `main` 或手动触发时运行的 `package`（生成 NSIS 与体积报告上传构件，不发布）。
 - pnpm build 编译，pnpm start 预览。
 - pnpm pack:win 生成 Windows x64 免安装目录。
 - pnpm installer:win 生成 NSIS 安装向导和免安装目录。输出到 dist 下的版本目录。首次构建需要下载 .NET 自包含运行时与安装工具，构建前退出同一输出目录的程序。

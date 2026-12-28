@@ -50,7 +50,7 @@ async function run() {
     for (let i = 0; i < 50; i++) {
       await wait(100)
       rows = await exec(`Array.from(document.querySelectorAll('.tool'), el => ({
-        enabled: el.querySelector('[type=checkbox]').checked,
+        enabled: el.querySelector('[role=switch]').checked,
         loaded: !!el.querySelector('.tool-icon img')?.naturalWidth,
       }))`)
       if (rows.length === expected.length && rows.every((row) => row.loaded)) break
@@ -92,8 +92,9 @@ async function run() {
   console.log(base)
   assert.equal(fs.readFileSync(config, 'utf8'), initial)
 }
+// The scan marks the draft dirty; this test never saves, so exit without the quit prompt.
 run().then(
-  () => app.quit(),
+  () => app.exit(0),
   (e) => {
     console.error(e)
     app.exit(1)

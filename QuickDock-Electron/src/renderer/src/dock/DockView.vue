@@ -16,13 +16,19 @@ import {
   ChartPie,
   Wind,
   CloudFog,
+  FolderOpen,
+  Copy,
+  Pencil,
+  ImageUp,
+  X,
+  RefreshCw,
 } from '@lucide/vue'
 import NowPlaying from './NowPlaying.vue'
 import Quota from './Quota.vue'
-import type { Snapshot, WidgetData } from '../../../shared/contracts'
+import type { Snapshot, WidgetData, WidgetKind } from '../../../shared/contracts'
 import { initial, displayName, MAX_ITEMS } from '../../../shared/model'
 import { themeVars } from '../theme'
-import { defaults } from '../../../shared/prefs'
+import { defaults, widgetOrder } from '../../../shared/prefs'
 const api = window.quickDock
 const shown = ref(false),
   state = ref<Snapshot>({ revision: 0, items: [], checks: {} }),
@@ -45,9 +51,48 @@ const meters = computed(
       ['GPU', data.value.gpu],
     ] as const,
 )
+// P45: the OS preference only applies while the saved theme follows the system.
+const scheme = matchMedia('(prefers-color-scheme: dark)')
+const systemDark = ref(scheme.matches)
+const onScheme = (event: MediaQueryListEvent) => (systemDark.value = event.matches)
+scheme.addEventListener('change', onScheme)
+onUnmounted(() => scheme.removeEventListener('change', onScheme))
+const dark = computed(() => (p.value.followSystem ? systemDark.value : p.value.dark))
+// P53: widgets render left to right in the saved order; disabled ones are simply absent.
+const order = computed(() => widgetOrder(p.value.widgetOrder).split(',') as WidgetKind[])
+const kindLabel: Record<WidgetKind, string> = { weather: '天气', device: '设备状态', music: '系统媒体', quota: 'AI 额度' }
 const box = ref<HTMLElement>(),
   notice = ref(''),
   busy = ref(new Set<string>())
+// Names under the tiles need a taller bar; every height request is measured from this base.
+const base = computed(() => (p.value.alwaysShowLabels ? 80 : 64))
+// P38: a lightweight context menu per tile. Removal goes through the editor draft when open.
+const menu = ref<{ id: string; x: number; y: number } | null>(null)
+const menuItem = computed(() => state.value.items.find((x) => x.id === menu.value?.id))
+const tileActions = [
+  ['edit', '编辑', Pencil],
+  ['folder', '打开所在位置', FolderOpen],
+  ['copy', '复制目标', Copy],
+  ['icon', '替换图标', ImageUp],
+  ['remove', '从 Dock 移除', X],
+] as const
+const menuBox = ref<HTMLElement>()
+function openMenu(event: MouseEvent, id: string) {
+  event.preventDefault()
+  const box = event.currentTarget as HTMLElement
+  const maxX = Math.max(8, (window.innerWidth || 800) - 192)
+  const header = box.closest('header')
+  const bottom = header ? header.offsetTop + header.offsetHeight : box.offsetTop + box.offsetHeight
+  menu.value = { id, x: Math.min(box.offsetLeft, maxX), y: bottom + 6 }
+}
+async function tileAction(action: (typeof tileActions)[number][0]) {
+  const id = menu.value?.id
+  menu.value = null
+  if (!id) return
+  const r = await api.tileAction(id, action)
+  if (!r.ok) notify(r.message)
+}
+const hasLocalPath = (target: string) => /^[a-z]:[\\/]|^\\\\/i.test(target)
 let token = -1,
   pushed = false,
   drag = '',
@@ -59,7 +104,10 @@ const off = [
     token = m.token
     shown.value = m.visible
     receiving.value = false
-    if (!m.visible) panel.value = ''
+    if (!m.visible) {
+      panel.value = ''
+      menu.value = null
+    }
   }),
   api.onSnapshot((s) => {
     if (s.revision >= state.value.revision) {
@@ -82,21 +130,31 @@ function notify(text: string) {
   clearTimeout(timer)
   timer = window.setTimeout(() => (notice.value = ''), 3200)
 }
+// P13: one component refreshes in place, without rebuilding the Dock.
+async function retry(kind: WidgetKind) {
+  const r = await api.widgetRetry(kind)
+  if (!r.ok && r.code !== 'DENIED') notify(kindLabel[kind] + '：' + r.message)
+}
 let shrink = 0
+const contentHeight = () => {
+  const h = Math.ceil(box.value?.scrollHeight ?? base.value)
+  const menuBottom = menu.value && menuBox.value ? menu.value.y + menuBox.value.offsetHeight + 8 : 0
+  return Math.min(480, Math.max(base.value, h, Math.ceil(menuBottom)))
+}
 const observer = new ResizeObserver(() => {
-  if (panel.value || notice.value)
-    void api.panel(Math.min(480, Math.max(64, Math.ceil(box.value?.offsetHeight ?? 64))))
+  if (panel.value || notice.value || menu.value) void api.panel(contentHeight())
 })
 onMounted(() => {
   if (box.value) observer.observe(box.value)
 })
 onUnmounted(() => observer.disconnect())
-watch([panel, notice, tools], async () => {
+watch([panel, notice, tools, menu], async () => {
   await nextTick()
   clearTimeout(shrink)
-  const h = Math.min(480, Math.max(64, Math.ceil(box.value?.scrollHeight ?? 64)))
-  if (h > 64 && (panel.value || notice.value)) void api.panel(h)
-  else shrink = window.setTimeout(() => api.panel(64), p.value.collapseMs)
+  if (menu.value && menuBox.value) observer.observe(menuBox.value)
+  const h = contentHeight()
+  if (h > base.value && (panel.value || notice.value || menu.value)) void api.panel(h)
+  else shrink = window.setTimeout(() => api.panel(base.value), p.value.collapseMs)
 })
 onUnmounted(() => {
   off.forEach((f) => f())
@@ -156,10 +214,11 @@ async function drop(e: DragEvent, id = '') {
 <template>
   <main
     ref="box"
-    :class="{ shown, zoom: p.hover }"
+    :class="{ shown, zoom: p.hover, strong: p.hoverStrength === 'strong', labels: p.alwaysShowLabels, large: p.largeTargets, compact: p.compactWidgets }"
     :style="{
       '--alpha': p.opacity,
-      ...themeVars(p),
+      ...themeVars({ ...p, dark }),
+      colorScheme: dark ? 'dark' : 'light',
       '--size': p.size + 'px',
       '--space': p.gap + 'px',
       '--tool': p.toolsSize + 'px',
@@ -167,39 +226,68 @@ async function drop(e: DragEvent, id = '') {
       '--collapse': p.collapseMs + 'ms',
       transitionDuration: (shown ? p.showMs : p.hideMs) + 'ms',
     }"
+    tabindex="-1"
     @dragover.prevent="dragOver"
     @dragleave="!$event.relatedTarget && (receiving = false)"
     @drop.prevent="drop"
+    @pointerdown="menu = null"
   >
     <header class="surface" :class="{ receiving }">
-      <button
-        v-if="p.weather"
-        title="天气预报"
-        class="widget"
-        :class="{ active: panel === 'weather' }"
-        @click="toggle('weather')"
-      >
-        <component :is="weather ? condition(weather.code)[1] : Cloud" class="sun" />
-        <span
-          >{{ weather ? weather.temp + '° ' + (weather.rainState || condition(weather.code)[0]) : '天气'
-          }}<small :class="{ warning: weather?.alerts?.length }">{{
-            weather?.alerts?.length
-              ? (weather.stale ? '缓存预警' : '气象预警') + ' · ' + weather.alerts.length
-              : p.city.split(' · ')[0]
-          }}</small></span
+      <template v-for="kind in order" :key="kind">
+        <button
+          v-if="kind === 'weather' && p.weather"
+          :title="p.compactWidgets && weather ? weather.temp + '° ' + (weather.rainState || condition(weather.code)[0]) + (weather.alerts?.length ? ' · 气象预警 ' + weather.alerts.length : '') : '天气预报'"
+          class="widget"
+          :data-widget="kind"
+          :class="{ active: panel === 'weather' }"
+          @click="toggle('weather')"
         >
-      </button>
-      <button
-        v-if="p.device"
-        class="widget"
-        title="设备状态"
-        @click="toggle('device')"
-        :class="{ active: panel === 'device' }"
-      >
-        <span
-          >CPU {{ data.cpu ?? '–' }}%<small>内存 {{ data.mem ?? '–' }}%</small></span
+          <component :is="weather ? condition(weather.code)[1] : Cloud" class="sun" />
+          <span class="value"
+            >{{ weather ? weather.temp + '° ' + (weather.rainState || condition(weather.code)[0]) : '天气'
+            }}<small :class="{ warning: weather?.alerts?.length }">{{
+              weather?.alerts?.length
+                ? (weather.stale ? '缓存预警' : '气象预警') + ' · ' + weather.alerts.length
+                : p.city.split(' · ')[0]
+            }}</small></span
+          >
+        </button>
+        <button
+          v-if="kind === 'device' && p.device"
+          class="widget"
+          title="设备状态"
+          :data-widget="kind"
+          @click="toggle('device')"
+          :class="{ active: panel === 'device' }"
         >
-      </button>
+          <span class="value"
+            >CPU {{ data.cpu ?? '–' }}%<small>内存 {{ data.mem ?? '–' }}%</small></span
+          >
+        </button>
+        <button
+          v-if="kind === 'music' && p.music"
+          class="utility player-toggle"
+          aria-label="音乐"
+          :title="media?.title || '系统媒体'"
+          :data-widget="kind"
+          @click="toggle('music')"
+          :class="{ active: panel === 'music' || media?.playing }"
+        >
+          <AudioLines v-if="media?.playing" :stroke-width="3" /><Music v-else fill="currentColor" />
+        </button>
+        <button
+          v-if="kind === 'quota' && p.quota"
+          title="AI 剩余额度"
+          class="widget"
+          :data-widget="kind"
+          @click="toggle('quota')"
+          :class="{ active: panel === 'quota' }"
+        >
+          <ChartPie class="mint" /><span class="value"
+            >{{ short ? short.left + '%' : '额度' }}<small>{{ short?.period || 'AI' }}</small></span
+          >
+        </button>
+      </template>
       <div
         class="strip"
         @wheel.prevent="($event.currentTarget as HTMLElement).scrollLeft += $event.deltaY"
@@ -211,14 +299,18 @@ async function drop(e: DragEvent, id = '') {
           v-for="item in state.items"
           :key="item.id"
           class="tile"
-          draggable="true"
+          :draggable="!p.lockLayout"
+          :data-id="item.id"
+          :data-name="displayName(item)"
           @dragstart="drag = item.id"
           @dragend="drag = ''"
           @drop.stop.prevent="drop($event, item.id)"
+          @contextmenu="openMenu($event, item.id)"
           :title="
             [displayName(item), item.target, state.checks[item.id]?.message].filter(Boolean).join('\n')
           "
           :aria-label="displayName(item)"
+          :aria-haspopup="'menu'"
           :disabled="busy.has(item.id)"
           @click="run(item.id)"
         >
@@ -231,27 +323,6 @@ async function drop(e: DragEvent, id = '') {
           <i v-if="state.checks[item.id]" class="status" :class="state.checks[item.id].state" />
         </button>
       </div>
-      <button
-        v-if="p.music"
-        class="utility player-toggle"
-        aria-label="音乐"
-        :title="media?.title || '系统媒体'"
-        @click="toggle('music')"
-        :class="{ active: panel === 'music' || media?.playing }"
-      >
-        <AudioLines v-if="media?.playing" :stroke-width="3" /><Music v-else fill="currentColor" />
-      </button>
-      <button
-        v-if="p.quota"
-        title="AI 剩余额度"
-        class="widget"
-        @click="toggle('quota')"
-        :class="{ active: panel === 'quota' }"
-      >
-        <ChartPie class="mint" /><span
-          >{{ short ? short.left + '%' : '额度' }}<small>{{ short?.period || 'AI' }}</small></span
-        >
-      </button>
       <button
         title="工具"
         class="utility"
@@ -269,6 +340,16 @@ async function drop(e: DragEvent, id = '') {
     </header>
     <Transition name="pop">
       <section v-if="panel" :key="panel" class="surface" :class="panel">
+        <button
+          v-if="panel !== 'tools'"
+          type="button"
+          class="refresh"
+          title="刷新此组件"
+          aria-label="刷新此组件"
+          @click="retry(panel as WidgetKind)"
+        >
+          <RefreshCw />
+        </button>
         <template v-if="panel === 'tools'">
           <button
             v-for="t in tools"
@@ -338,7 +419,7 @@ async function drop(e: DragEvent, id = '') {
                 {{ weather.time.slice(11) }}{{ weather.stale ? ' 缓存' : '' }}</small
               >
             </div> </template
-          ><span v-else>{{ data.weatherError || '正在获取预报…' }}</span></template
+          ><span v-else class="unavailable">{{ data.weatherError || '正在获取预报…' }}</span></template
         >
         <Quota v-else-if="panel === 'quota'" :limits="data.limits" />
         <template v-else-if="panel === 'device'"
@@ -350,6 +431,29 @@ async function drop(e: DragEvent, id = '') {
       </section>
     </Transition>
     <div v-if="notice" class="notice surface">{{ notice }}</div>
+    <div
+      v-if="menu && menuItem"
+      ref="menuBox"
+      class="menu surface"
+      role="menu"
+      :style="{ left: menu.x + 'px', top: menu.y + 'px' }"
+      @pointerdown.stop
+      @contextmenu.prevent
+    >
+      <div class="menu-title">{{ displayName(menuItem) }}</div>
+      <button
+        v-for="[action, label, icon] in tileActions"
+        :key="action"
+        type="button"
+        role="menuitem"
+        :data-action="action"
+        :disabled="action === 'folder' && menuItem.type === 'Url' || (action === 'folder' && !hasLocalPath(menuItem.target))"
+        @click="tileAction(action)"
+      >
+        <component :is="icon" />{{ label }}
+      </button>
+      <small>移除只影响配置，不删除源文件</small>
+    </div>
   </main>
 </template>
 <style scoped>
@@ -462,6 +566,95 @@ small {
 }
 .zoom .tile:hover {
   transform: translateY(-2px) scale(1.09);
+}
+.strong.zoom .tile:hover {
+  transform: translateY(-3px) scale(1.2);
+}
+/* P52: optional names under each tile and a larger hit area without changing icon size. */
+.labels .tile::after {
+  content: attr(data-name);
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 1px);
+  transform: translateX(-50%);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--onSurfaceVariant);
+  pointer-events: none;
+}
+.labels header {
+  height: 80px;
+}
+.labels .strip {
+  height: 74px;
+}
+.large .tile {
+  padding: 8px;
+}
+.compact .widget small,
+.compact .widget[data-widget='weather'] .value {
+  display: none;
+}
+.compact .widget[data-widget='weather'] {
+  padding: 0 7px;
+}
+.menu {
+  position: absolute;
+  z-index: 5;
+  min-width: 176px;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+  background: color-mix(in srgb, var(--surfaceContainerLow) 98%, transparent);
+  font-size: 13px;
+}
+.menu-title {
+  padding: 5px 10px 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--onSurfaceVariant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu button {
+  justify-content: flex-start;
+  gap: 9px;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.menu button svg {
+  width: 15px;
+  height: 15px;
+}
+.menu small {
+  padding: 4px 10px 2px;
+  max-width: none;
+}
+section .refresh {
+  position: absolute;
+  right: 10px;
+  top: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  opacity: 0.7;
+}
+section .refresh svg {
+  width: 14px;
+  height: 14px;
+}
+section {
+  position: relative;
+}
+.unavailable {
+  padding-right: 30px;
 }
 .status {
   position: absolute;

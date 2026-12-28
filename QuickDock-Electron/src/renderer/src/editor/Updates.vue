@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onUnmounted } from 'vue'
-import type { UpdateState } from '../../../shared/contracts'
+import type { DraftToken, UpdateState } from '../../../shared/contracts'
+const props = defineProps<{ draftToken: () => DraftToken }>()
 const info = ref<UpdateState>()
 const api = window.quickDock
 let timer = 0
@@ -9,14 +10,19 @@ async function run(action: Parameters<typeof api.update>[0]) {
   if (action === 'install' && !confirm('安装会退出 QuickDock，未保存的修改将丢失。确定现在安装？'))
     return
   clearTimeout(timer)
-  const job = api.update(action)
+  const draft = action === 'install' ? props.draftToken() : undefined
+  const job = api.update(action, draft)
   if (action === 'download' || action === 'check') timer = window.setTimeout(() => run('status'), 300)
   const result = await job
-  if (!active || !result.ok) return
+  if (!active) return
+  if (!result.ok) {
+    if (info.value) info.value = { ...info.value, message: result.message }
+    return
+  }
   info.value = result.value
   clearTimeout(timer)
-  if (['checking', 'downloading'].includes(info.value.stage))
-    timer = window.setTimeout(() => run('status'), 700)
+  if (['checking', 'downloading', 'installing'].includes(info.value.stage))
+    timer = window.setTimeout(() => run('status'), info.value.stage === 'installing' ? 500 : 700)
 }
 onUnmounted(() => {
   active = false

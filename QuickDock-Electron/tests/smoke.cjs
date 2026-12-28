@@ -186,7 +186,8 @@ const run = async () => {
   await save(editor, 'editor')
   await edit("document.querySelectorAll('.tabs button')[3].click()")
   await sleep(300)
-  results.search = await edit("document.querySelectorAll('section button').length")
+  // Each result row is one li; action buttons and tag chips are not counted.
+  results.search = await edit("document.querySelectorAll('section li.result').length")
   assert.equal(results.search, results.items + results.tools.count)
   await edit("document.querySelectorAll('.tabs button')[0].click()")
   await sleep(150)
@@ -301,14 +302,14 @@ const run = async () => {
   const checkRows =
     "Array.from(document.querySelectorAll('.tool')).slice(" +
     results.saved +
-    ").map(r=>[r.querySelector('input[type=text]').value,r.querySelector('input[type=checkbox]').checked])"
+    ").map(r=>[r.querySelector('input[type=text]').value,r.querySelector('[role=switch]').checked])"
   assert.deepEqual(
     await first.run(checkRows),
     Array.from('ABCD', (x) => [x, false]),
   )
   await first.run(`(()=>{
     const [a,b] = Array.from(document.querySelectorAll('.tool')).slice(-4)
-    for (const row of [a,b]) row.querySelector('input[type=checkbox]').click()
+    for (const row of [a,b]) row.querySelector('[role=switch]').click()
     const name = a.querySelector('input[type=text]')
     name.value='我的 A'
     name.dispatchEvent(new Event('input'))

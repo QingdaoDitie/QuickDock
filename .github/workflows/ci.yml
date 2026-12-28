@@ -1,0 +1,220 @@
+# QuickDock 2.0 持续集成（清单 A03、A04、A07）
+# check   每次推送和 PR：锁文件安装、类型检查、单测、构建。失败即阻止合并。
+# window  依赖 check：窗口回归。无交互桌面时退出码为 3，标记受阻而不失败。
+# package 依赖 check，仅在手动触发和推送 main 时运行：生成安装包、体积报告并上传构件，不发布。
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: QuickDock-Electron
+
+jobs:
+  check:
+    name: 类型检查、单测与构建
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: QuickDock-Electron/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: QuickDock-Electron/pnpm-lock.yaml
+
+      # pnpm build 会执行 dotnet publish 编译原生桥。
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: 工具版本
+        run: |
+          node -v
+          pnpm -v
+          dotnet --version
+        timeout-minutes: 5
+
+      - name: 安装依赖（按锁文件）
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 10
+
+      - name: 类型检查
+        run: pnpm typecheck
+        timeout-minutes: 10
+
+      - name: 单元测试
+        run: pnpm test
+        timeout-minutes: 10
+
+      - name: 构建
+        run: pnpm build
+        timeout-minutes: 15
+
+  window:
+    name: 窗口回归
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: QuickDock-Electron/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: QuickDock-Electron/pnpm-lock.yaml
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: 安装依赖（按锁文件）
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 10
+
+      - name: 构建
+        run: pnpm build
+        timeout-minutes: 15
+
+      # 运行器退出码：0 全部通过，1 有失败，3 无交互桌面。本步总是成功，退出码交给下一步判定。
+      - name: 窗口回归
+        id: window
+        shell: bash
+        run: |
+          code=0
+          pnpm test:window || code=$?
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 15
+
+      - name: 判定窗口回归结果
+        shell: bash
+        env:
+          WINDOW_EXIT: ${{ steps.window.outputs.exit }}
+        run: |
+          case "$WINDOW_EXIT" in
+            0) echo "窗口回归通过" ;;
+            3) echo "受阻：无交互桌面"
+               echo "::warning::受阻：无交互桌面，窗口测试未执行" ;;
+            *) echo "::error::窗口回归失败（退出码 $WINDOW_EXIT）"
+               exit 1 ;;
+          esac
+        timeout-minutes: 2
+
+  package:
+    name: 安装包与体积报告
+    needs: check
+    # 普通 PR 不打包。installer:win 已带 --publish never，这里不会发布。
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: QuickDock-Electron/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: QuickDock-Electron/pnpm-lock.yaml
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: 安装依赖（按锁文件）
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 10
+
+      # 首次构建需要下载 .NET 自包含运行时与 NSIS 工具。
+      - name: 生成 NSIS 安装包与免安装目录
+        run: pnpm installer:win
+        timeout-minutes: 40
+
+      # 写出 dist/<版本>/size-report.json（清单 G03 的分项，字节与 MiB），路径均为仓库相对，不含本机目录。
+      - name: 体积报告
+        shell: bash
+        run: |
+          node - <<'EOF'
+          const fs = require('node:fs')
+          const path = require('node:path')
+          const version = require('./package.json').version
+          const dist = path.join('dist', version)
+          const unpacked = path.join(dist, 'win-unpacked')
+          const measure = (target) => {
+            const stat = fs.statSync(target)
+            if (!stat.isDirectory()) return { files: 1, bytes: stat.size }
+            return fs.readdirSync(target).reduce(
+              (sum, name) => {
+                const part = measure(path.join(target, name))
+                return { files: sum.files + part.files, bytes: sum.bytes + part.bytes }
+              },
+              { files: 0, bytes: 0 },
+            )
+          }
+          const installer = fs.readdirSync(dist).find((name) => /^QuickDock-Setup-.*-x64\.exe$/.test(name))
+          if (!installer) {
+            console.error('未找到 QuickDock-Setup-*-x64.exe')
+            process.exit(1)
+          }
+          const targets = {
+            'win-unpacked': unpacked,
+            installer: path.join(dist, installer),
+            'resources/native': path.join(unpacked, 'resources', 'native'),
+            'resources/app.asar': path.join(unpacked, 'resources', 'app.asar'),
+            'resources/app.asar.unpacked': path.join(unpacked, 'resources', 'app.asar.unpacked'),
+            locales: path.join(unpacked, 'locales'),
+          }
+          const items = Object.fromEntries(
+            Object.entries(targets).map(([name, target]) => {
+              const { files, bytes } = measure(target)
+              return [name, { file: name === 'installer' ? installer : undefined, files, bytes, mib: Number((bytes / 1048576).toFixed(2)) }]
+            }),
+          )
+          const report = { version, generatedAt: new Date().toISOString(), items }
+          const file = path.join(dist, 'size-report.json')
+          fs.writeFileSync(file, JSON.stringify(report, null, 2) + '\n')
+          const rows = [
+            '| 项目 | 文件数 | 字节 | MiB |',
+            '|---|---:|---:|---:|',
+            ...Object.entries(items).map(([name, v]) => `| ${name} | ${v.files} | ${v.bytes} | ${v.mib} |`),
+          ]
+          console.log(rows.join('\n'))
+          console.log('已写入 ' + path.relative('.', file))
+          if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, rows.join('\n') + '\n')
+          EOF
+        timeout-minutes: 5
+
+      # upload-artifact 的 path 相对仓库根目录，不受 defaults.run.working-directory 影响。
+      - name: 上传构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: quickdock-installer-${{ github.run_number }}
+          path: |
+            QuickDock-Electron/dist/*/QuickDock-Setup-*-x64.exe
+            QuickDock-Electron/dist/*/*.blockmap
+            QuickDock-Electron/dist/*/latest.yml
+            QuickDock-Electron/dist/*/size-report.json
+          retention-days: 14
+          if-no-files-found: error

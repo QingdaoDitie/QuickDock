@@ -184,13 +184,21 @@ export function toolItem(t: Tool): Item {
     icon: t.icon,
   }
 }
-export async function scan(root: string) {
+// User exclusion rules only affect discovery; existing tools are never touched.
+export async function scan(root: string, skip?: (name: string, directory: boolean) => string | undefined) {
   const tools: Tool[] = []
+  const counts = new Map<string, number>()
+  const exclude = (rule: string) => counts.set(rule, (counts.get(rule) ?? 0) + 1)
   async function visit(dir: string, depth: number) {
     const list = await readdir(dir, { withFileTypes: true })
     for (const file of list) {
       if (tools.length >= 300) return
-      if (file.isSymbolicLink() || /unins|setup|install|update|crash|helper/i.test(file.name)) continue
+      if (file.isSymbolicLink()) continue
+      const rule = skip?.(file.name, file.isDirectory()) ?? (/unins|setup|install|update|crash|helper/i.test(file.name) ? '内置过滤' : undefined)
+      if (rule) {
+        exclude(rule)
+        continue
+      }
       const path = join(dir, file.name)
       if (file.isDirectory() && !depth) await visit(path, 1).catch(() => {})
       else if (file.isFile() && /\.(exe|lnk)$/i.test(file.name))
@@ -203,7 +211,7 @@ export async function scan(root: string) {
     }
   }
   await visit(root, 0)
-  return { root, tools }
+  return { root, tools, skipped: [...counts].map(([rule, count]) => ({ rule, count })) }
 }
 export async function dropped(path: string): Promise<Item> {
   if (!/^[a-z]:[\\/]/i.test(path)) throw Error('只支持本地文件')

@@ -1,4 +1,5 @@
 import type { Item, EntryType, FailureCode, Result } from './contracts'
+import { normalizeAccelerator } from './shortcuts'
 export const MAX_ITEMS = 32
 export const labels: Record<EntryType, string> = {
   App: '应用',
@@ -40,7 +41,25 @@ export function normalizeItem(raw: unknown): Item {
     admin: type === 'App' && row.admin === true,
     append: (type === 'App' || type === 'Url') && row.append === true,
     icon: row.icon ? field('icon') : '',
+    aliases: list(row.aliases),
+    tags: list(row.tags),
+    // Search metadata is optional: an unusable value is dropped instead of locking the whole config.
+    shortcut: normalizeAccelerator(typeof row.shortcut === 'string' ? row.shortcut : ''),
   }
+}
+// Semicolons, commas or new lines separate entries. The separator is normalized to "; ".
+function list(value: unknown) {
+  if (typeof value !== 'string' || value.includes('\0')) return ''
+  const seen = new Set<string>(),
+    out: string[] = []
+  for (const part of value.split(/[;；,，\n]/)) {
+    const text = part.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 64)
+    if (!text || seen.has(text.toLowerCase())) continue
+    seen.add(text.toLowerCase())
+    out.push(text)
+    if (out.join('; ').length > 512) break
+  }
+  return out.join('; ')
 }
 export function webUrl(target: string) {
   try {

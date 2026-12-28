@@ -171,7 +171,7 @@
 .preferences label {
   cursor: pointer;
 }
-.editor input[type='checkbox'] {
+.editor input[type='checkbox']:not(.select):not(.select-all) {
   appearance: none;
   padding: 0;
   position: relative;
@@ -185,7 +185,7 @@
   cursor: pointer;
   transition: background 0.16s;
 }
-.editor input[type='checkbox']::after {
+.editor input[type='checkbox']:not(.select):not(.select-all)::after {
   content: '';
   position: absolute;
   top: 3px;
@@ -196,16 +196,26 @@
   background: var(--onSurfaceVariant);
   transition: transform 0.16s;
 }
-.editor input[type='checkbox']:checked {
+.editor input[type='checkbox']:not(.select):not(.select-all):checked {
   background: var(--primary);
   border-color: var(--primary);
 }
-.editor input[type='checkbox']:checked::after {
+.editor input[type='checkbox']:not(.select):not(.select-all):checked::after {
   background: var(--onPrimary);
   transform: translateX(16px);
 }
 .editor input[type='checkbox']:disabled {
   cursor: not-allowed;
+}
+.editor input.select,
+.editor input.select-all {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
 }
 .preferences .city input,
 .preferences select {
@@ -222,4 +232,52 @@
   .preferences .palettes {
     gap: 6px;
   }
+}
+
+.preferences .setting-line select,
+.preferences .setting-line select::picker(select) {
+  appearance: base-select;
+  min-inline-size: 12em;
+  border: 1px solid var(--outlineVariant);
+  border-radius: 16px;
+  background: var(--surfaceContainerLow);
+  color: var(--onSurface);
+  font: inherit;
+}
+.preferences .setting-line select {
+  align-items: center;
+  cursor: pointer;
+}
+.preferences .setting-line select::picker-icon {
+  color: var(--onSurfaceVariant);
+}
+.preferences .setting-line select:open::picker-icon {
+  rotate: 180deg;
+}
+.preferences .setting-line select::picker(select) {
+  margin-block: 4px;
+  padding: 4px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 14%);
+}
+.preferences .setting-line select option {
+  padding: 8px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.preferences .setting-line select option::checkmark {
+  order: 1;
+  margin-left: auto;
+}
+.preferences .setting-line select option:hover {
+  background: var(--primaryContainer);
+  color: var(--onPrimaryContainer);
+}
+.preferences .setting-line select option:checked {
+  background: var(--primary);
+  color: var(--onPrimary);
+}
+.preferences .setting-line select:focus-visible,
+.preferences .setting-line select option:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
 }

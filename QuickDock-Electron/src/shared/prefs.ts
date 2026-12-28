@@ -1,5 +1,7 @@
 import type { Prefs, Tool } from './contracts'
 import { validId } from './model'
+import { acceleratorProblem, normalizeAccelerator } from './shortcuts'
+export const widgetKinds = ['weather', 'device', 'music', 'quota'] as const
 export const defaults: Prefs = {
   tools: [],
   root: '',
@@ -37,6 +39,25 @@ export const defaults: Prefs = {
   expandMs: 160,
   collapseMs: 160,
   previewMs: 1800,
+  followSystem: false,
+  lockLayout: false,
+  searchShortcut: '',
+  playerPath: '',
+  scanExclude: '',
+  widgetOrder: widgetKinds.join(','),
+  compactWidgets: false,
+  alwaysShowLabels: false,
+  largeTargets: false,
+  hoverStrength: 'light',
+}
+// Any stored value becomes a complete permutation, so unknown or missing kinds cannot break rendering.
+export function widgetOrder(value: unknown) {
+  const parts = typeof value === 'string' ? value.toLowerCase().split(',') : []
+  // Saved order first (duplicates dropped), then anything missing in the default order.
+  const saved = [...new Set(parts.map((p) => p.trim()))].filter((p) =>
+    (widgetKinds as readonly string[]).includes(p),
+  )
+  return [...saved, ...widgetKinds.filter((k) => !saved.includes(k))].join(',')
 }
 export function validatePrefs(input: unknown): Prefs {
   if (!input || typeof input !== 'object') throw Error('设置格式错误')
@@ -71,11 +92,18 @@ export function validatePrefs(input: unknown): Prefs {
   }
   if (
     !['primary', 'cursor'].includes(p.screen) ||
-    !['', 'Alt+Space', 'Ctrl+Alt+D', 'Ctrl+Shift+Space'].includes(p.shortcut)
+    acceleratorProblem(p.shortcut) ||
+    acceleratorProblem(p.searchShortcut)
   )
     throw Error('快捷键或显示器设置无效')
+  // Canonical forms make conflict checks reliable regardless of how the combo was typed.
+  p.shortcut = normalizeAccelerator(p.shortcut)
+  p.searchShortcut = normalizeAccelerator(p.searchShortcut)
   if (!['lagoon', 'blue', 'iris', 'apricot'].includes(p.theme)) throw Error('主题无效')
   if (!['openmeteo', 'xiaomi'].includes(p.weatherSource)) throw Error('天气来源无效')
+  if (!['light', 'strong'].includes(p.hoverStrength)) throw Error('悬停放大档位无效')
+  if (p.playerPath && !/^[a-z]:[\\/][^\0]+\.exe$/i.test(p.playerPath)) throw Error('播放器路径无效')
+  p.widgetOrder = widgetOrder(p.widgetOrder)
   if (!/^[\w:.-]{0,120}$/.test(p.locationKey)) throw Error('天气地点编号无效')
   if (!/^#[a-f0-9]{6}$/i.test(p.color)) throw Error('颜色无效')
   const validIcon = (path: unknown) =>

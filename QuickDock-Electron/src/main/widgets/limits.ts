@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { readFile, readdir } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
@@ -78,7 +79,7 @@ async function codex(): Promise<Limits> {
     send({
       id: 1,
       method: 'initialize',
-      params: { clientInfo: { name: 'quickdock', version: '0.2.0' } },
+      params: { clientInfo: { name: 'quickdock', version: app.getVersion() } },
     })
   })
 }
