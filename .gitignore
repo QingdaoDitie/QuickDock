@@ -30,3 +30,11 @@ widget-settings/
 *.backup.json
 imported-dock/
 tool-icons-v1/
+
+# Local planning and review notes
+/docs/QuickDock-*.md
+/QuickDock-Electron/*PLAN.md
+/QuickDock-Electron/PROGRESS.md
+/docs/images/p[0-9]*.png
+/docs/images/dock.png
+/docs/images/settings.png

@@ -1,8 +1,13 @@
 # 更新记录
 
+## [2.2.0](https://github.com/QingdaoDitie/QuickDock/releases/tag/v2.2.0)
+
+- 天气、设备状态、音乐和 AI 额度可以独立启停，支持拖到应用区左右两侧并排序。
+- 新安装默认关闭插件，升级保留旧设置。可单独关闭 GPU 监控、选择额度来源和刷新间隔，也可隐藏工具箱。
+
 ## [2.1.0](https://github.com/QingdaoDitie/QuickDock/releases/tag/v2.1.0)
 
-新增拼音与标签搜索、批量编辑和外观选项。前期验证记录见 [需求评估与完成情况](docs/QuickDock-2.0.0-需求评估与完成情况.md)。
+新增拼音与标签搜索、批量编辑和外观选项。
 
 ### 稳定性与数据安全
 
