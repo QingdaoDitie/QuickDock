@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 1,
+  "id": "quota",
+  "label": "AI 额度",
+  "width": 88,
+  "compactWidth": 64,
+  "hint": "读取本机 Codex / Claude 登录状态与剩余额度",
+  "icon": "chart",
+  "order": 40,
+  "engine": "builtin",
+  "backend": "quota",
+  "defaultEnabled": false,
+  "preferences": [
+    {
+      "key": "quotaProvider",
+      "label": "额度来源",
+      "kind": "select",
+      "default": "auto",
+      "options": [
+        { "value": "auto", "label": "自动（优先 Codex）" },
+        { "value": "Codex", "label": "仅 Codex" },
+        { "value": "Claude", "label": "仅 Claude" }
+      ]
+    },
+    { "key": "quotaInterval", "label": "刷新间隔", "kind": "number", "default": 2, "min": 1, "max": 30, "unit": "分钟" }
+  ],
+  "defaults": {}
+}

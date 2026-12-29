@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "id": "music",
+  "label": "系统媒体",
+  "width": 46,
+  "compactWidth": 46,
+  "hint": "控制正在播放的音乐并显示同步歌词",
+  "icon": "music",
+  "order": 30,
+  "engine": "builtin",
+  "backend": "music",
+  "defaultEnabled": false,
+  "preferences": [
+    { "key": "onlineLyrics", "label": "在线同步歌词", "kind": "switch", "default": false, "hint": "缺少本地歌词时向 LRCLIB 查询" }
+  ],
+  "defaults": {}
+}

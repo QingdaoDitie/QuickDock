@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "id": "device",
+  "label": "设备状态",
+  "width": 100,
+  "compactWidth": 64,
+  "hint": "显示 CPU 与内存占用，可单独关闭 GPU 监控",
+  "icon": "cpu",
+  "order": 20,
+  "engine": "builtin",
+  "backend": "device",
+  "defaultEnabled": false,
+  "preferences": [
+    { "key": "deviceGpu", "label": "监控 GPU 占用", "kind": "switch", "default": true, "hint": "关闭后不再通过媒体桥读取显卡占用，可减少后台调用" }
+  ],
+  "defaults": {}
+}

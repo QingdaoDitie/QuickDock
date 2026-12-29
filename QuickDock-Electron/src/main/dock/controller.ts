@@ -2,15 +2,17 @@ import { powerMonitor, screen } from 'electron'
 import { defaults } from '../../shared/prefs'
 import { dockWindowSize } from '../../shared/dockLayout'
 import { Machine } from './machine'
+import { edgeHotActive } from './hotzone'
+import { nativeDialogOpen } from './dialogs'
 import { readInputFactory, dragButtonFactory } from '../platform/windows'
 
 export const layout = { prefs: defaults, count: 0, height: 64, display: 0 }
 export { dockWindowSize }
 
-export function bounds() {
-  const area = (
-    screen.getAllDisplays().find((d) => d.id === layout.display) ?? screen.getPrimaryDisplay()
-  ).workArea
+function displayArea() {
+  return (screen.getAllDisplays().find((d) => d.id === layout.display) ?? screen.getPrimaryDisplay()).workArea
+}
+export function bounds(area = displayArea()) {
   const width = dockWindowSize(layout.prefs, layout.count, area.width).width
   return {
     x: area.x + Math.floor((area.width - width) / 2),
@@ -23,14 +25,16 @@ export function controller(
   change: (v: boolean) => void,
   relocate: () => void,
   warn: (s: string) => void,
-  // While paused the hot zone and top-edge drops stay inert; an already shown Dock still hides normally.
+  // While paused or a native dialog is open the hot zone and top-edge drops stay inert;
+  // an already shown Dock still hides normally. Opening the editor does not disable it.
   paused: () => boolean = () => false,
 ) {
   const machine = new Machine()
   let locked = false,
     sleeping = false,
     editing = false,
-    rect = bounds()
+    area = displayArea(),
+    rect = bounds(area)
   const read = readInputFactory()
   const dragButton = dragButtonFactory()
   let notified = false,
@@ -42,7 +46,8 @@ export function controller(
   }
   function move() {
     hide()
-    rect = bounds()
+    area = displayArea()
+    rect = bounds(area)
     relocate()
   }
   const lock = () => {
@@ -81,19 +86,17 @@ export function controller(
     }
     const button = y >= 0 && y <= Math.max(layout.height, 12) && dragButton()
     const dragging = button === true
-    const atTop =
-      dragging &&
-      p.x >= display.workArea.x &&
-      p.x < display.workArea.x + display.workArea.width &&
-      y <= 12
-    const hot =
-      !paused() &&
-      (atTop ||
-        (!editing &&
-          Math.abs(x - rect.width / 2) <= (display.workArea.width * layout.prefs.hotWidth) / 200 &&
-          y >= 0 &&
-          y <= layout.prefs.edge))
-    const inside = (dragging || (x >= 0 && x <= rect.width)) && y >= 0 && y <= layout.height
+    const hot = edgeHotActive({
+      point: p,
+      workArea: area,
+      hotWidth: layout.prefs.hotWidth,
+      edge: layout.prefs.edge,
+      dragging,
+      paused: paused(),
+      dialogOpen: nativeDialogOpen(),
+    })
+    // Keep a wide edge usable while the pointer travels towards the narrower Dock.
+    const inside = hot || ((dragging || (x >= 0 && x < rect.width)) && y >= 0 && y <= layout.height)
     let blocked = false
     if (hot && !machine.shown) {
       try {
@@ -126,7 +129,8 @@ export function controller(
           : screen.getPrimaryDisplay()
       if (layout.display !== display.id) {
         layout.display = display.id
-        rect = bounds()
+        area = display.workArea
+        rect = bounds(area)
         relocate()
       }
       previewUntil = performance.now() + ms

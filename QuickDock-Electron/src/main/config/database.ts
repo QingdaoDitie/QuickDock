@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Snapshot } from '../../shared/contracts'
 import { validateDraft } from '../../shared/model'
 import { defaults } from '../../shared/prefs'
+import { PLUGIN_PREF_PREFIX } from '../../shared/pluginManifest'
 import { Unsupported, validateStoredPrefs } from './codec'
 
 const applicationId = 0x51444f43
@@ -85,7 +86,10 @@ export function readDatabase(db: DatabaseSync): Snapshot {
   for (const row of db.prepare('SELECT key,value FROM settings').all()) {
     const key = String(row.key)
     if (typeof defaults[key as keyof typeof defaults] === 'boolean') {
-      if (row.value !== 0 && row.value !== 1) throw Error('设置开关无效')
+      if (row.value !== 0 && row.value !== 1) {
+        if (key.startsWith(PLUGIN_PREF_PREFIX)) continue
+        throw Error('设置开关无效')
+      }
       fields[key] = row.value === 1
     } else fields[key] = row.value
   }
@@ -118,6 +122,8 @@ export function writeDatabase(db: DatabaseSync, snapshot: Snapshot) {
   const tool = db.prepare('INSERT INTO tools VALUES(?,?,?,?,?,?)')
   tools.forEach((x, i) => tool.run(x.id, i, x.name, x.path, Number(x.enabled), x.icon ?? null))
   const setting = db.prepare('INSERT INTO settings VALUES(?,?)')
-  for (const [k, v] of Object.entries(prefs)) setting.run(k, typeof v === 'boolean' ? Number(v) : v)
+  for (const [k, v] of Object.entries(prefs)) {
+    if (v !== undefined) setting.run(k, typeof v === 'boolean' ? Number(v) : v)
+  }
   db.prepare('INSERT OR REPLACE INTO metadata VALUES(1,?)').run(snapshot.revision)
 }

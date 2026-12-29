@@ -14,6 +14,8 @@ extraFiles:
   - from: build/Import-Previous.cmd
     to: Import-Previous.cmd
 extraResources:
+  - from: plugins
+    to: plugin-kit
   - from: build/QuickDock-Mint.ico
     to: icon.ico
   - from: out/native-standalone

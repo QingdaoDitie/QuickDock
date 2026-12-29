@@ -5,5 +5,5 @@ import type { Prefs, WidgetData } from '../../../../shared/contracts'
 defineProps<{ prefs: Prefs; data: WidgetData }>()
 </script>
 <template>
-  <Quota :limits="data.limits" />
+  <Quota :limits="data.limits" :interval="prefs.quotaInterval" />
 </template>

@@ -28,20 +28,26 @@ import {
 } from '@lucide/vue'
 import { initial, labels, displayName, MAX_ITEMS } from '../../../shared/model'
 import { shortcutConflicts } from '../../../shared/shortcuts'
+import { pluginKinds, pluginRegistry } from '../../../shared/plugins'
 import Settings from './Settings.vue'
 import Search from './Search.vue'
 import ShortcutInput from './ShortcutInput.vue'
 import { themeVars } from '../theme'
 import { computed, ref, onUnmounted } from 'vue'
 const group = ref('appearance')
-const groups = {
+const groups: Record<string, readonly [string, typeof Palette]> = {
   appearance: ['外观', Palette],
   widgets: ['插件管理', PanelsTopLeft],
-  weather: ['天气', CloudSun],
+  ...(pluginKinds.includes('weather') ? { weather: ['天气', CloudSun] as const } : {}),
   motion: ['唤出与动画', MousePointer2],
   system: ['系统与备份', HardDrive],
 } as const
-const pages = { items: LayoutGrid, tools: Wrench, settings: SettingsIcon, search: SearchIcon }
+const pages = {
+  search: ['搜索', SearchIcon],
+  items: ['入口', LayoutGrid],
+  tools: ['工具', Wrench],
+  settings: ['设置', SettingsIcon],
+} as const
 const api = window.quickDock
 const maximized = ref(false)
 onUnmounted(
@@ -157,10 +163,6 @@ const prefNames: Record<string, string> = {
   followSystem: '跟随系统',
   shortcut: '唤出快捷键',
   searchShortcut: '搜索快捷键',
-  weather: '天气',
-  music: '系统媒体',
-  device: '设备状态',
-  quota: 'AI 额度',
   showTools: '工具箱按钮',
   showSearch: '快速搜索按钮',
   showAdd: '添加入口按钮',
@@ -169,9 +171,16 @@ const prefNames: Record<string, string> = {
   quotaInterval: '额度刷新间隔',
   widgetOrder: '插件顺序',
   widgetRight: '右侧插件',
+  hotWidth: '横向触发宽度',
+  edge: '触发高度',
   city: '城市',
   playerPath: '默认播放器',
   lockLayout: '锁定布局',
+}
+for (const id of pluginKinds) {
+  const plugin = pluginRegistry[id]
+  prefNames[id] = plugin.label
+  for (const field of plugin.preferences) prefNames[field.key] ??= `${plugin.label} · ${field.label}`
 }
 </script>
 <template>
@@ -206,14 +215,14 @@ const prefNames: Record<string, string> = {
       </header>
       <div class="tabs">
         <button
-          v-for="t in ['items', 'tools', 'settings', 'search'] as const"
+          v-for="([label, icon], t) in pages"
           :key="t"
+          :data-tab="t"
           type="button"
           :class="{ chosen: tab === t }"
           @click="tab = t"
         >
-          <component :is="pages[t]" />
-          {{ { items: '入口', tools: '工具', settings: '设置', search: '搜索' }[t] }}
+          <component :is="icon" />{{ label }}
         </button>
       </div>
       <nav v-if="tab === 'settings'" class="groups">
@@ -670,6 +679,7 @@ header {
   font-size: 17px;
   font-weight: 600;
   padding: 16px 20px;
+  white-space: nowrap;
 }
 header small {
   margin-left: auto;
@@ -681,6 +691,11 @@ header small {
   border-radius: 9px;
   background: var(--primaryContainer);
   color: var(--onPrimaryContainer);
+}
+@media (max-width: 860px) {
+  header { padding-inline: 12px; gap: 5px; font-size: 15px; }
+  header img { width: 24px; height: 24px; }
+  .dirty { padding-inline: 5px; }
 }
 small,
 p {

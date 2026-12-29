@@ -19,11 +19,11 @@ const active = computed(() => selected(prefs.value, preset.value))
         v-for="([label, value], index) in preset.options"
         :key="label"
         :title="detail({ ...prefs, ...value }, kind) || label"
+        :data-saved="index === preset.original || undefined"
         :aria-pressed="index === active"
         @click="Object.assign(prefs, value)"
       >
-        {{ label
-        }}<span v-if="index === preset.original && detail(saved, kind)" class="original">原值</span>
+        {{ label }}
       </button>
     </div>
   </div>
@@ -42,13 +42,5 @@ const active = computed(() => selected(prefs.value, preset.value))
 }
 .level .segment button {
   padding-inline: 10px;
-  gap: 4px;
-}
-.original {
-  font-size: 10px;
-  line-height: 16px;
-  padding: 0 4px;
-  border-radius: 5px;
-  background: color-mix(in srgb, currentColor 14%, transparent);
 }
 </style>

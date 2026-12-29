@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 1,
+  "id": "coastal-weather",
+  "engine": "declarative",
+  "label": "青岛实况",
+  "icon": "cloud",
+  "width": 108,
+  "compactWidth": 48,
+  "hint": "显示青岛市区的温度、相对湿度和风速。数据来自 Open-Meteo。",
+  "preferences": [
+    {
+      "kind": "select",
+      "key": "windUnit",
+      "label": "风速单位",
+      "default": "ms",
+      "options": [
+        { "value": "ms", "label": "米/秒" },
+        { "value": "kmh", "label": "千米/小时" }
+      ]
+    }
+  ],
+  "source": {
+    "type": "httpJson",
+    "url": "https://api.open-meteo.com/v1/forecast?latitude=36.07&longitude=120.38&current=temperature_2m,relative_humidity_2m,wind_speed_10m&wind_speed_unit={{windUnit}}&timezone=Asia%2FShanghai",
+    "intervalSec": 900,
+    "bindings": {
+      "temperature": "/current/temperature_2m",
+      "humidity": "/current/relative_humidity_2m",
+      "wind": "/current/wind_speed_10m",
+      "unit": "/current_units/wind_speed_10m",
+      "time": "/current/time"
+    }
+  },
+  "view": {
+    "button": "青岛 {{temperature}}°",
+    "lines": ["气温 {{temperature}} °C · 湿度 {{humidity}}%", "风速 {{wind}} {{unit}}", "Open-Meteo · {{time}}"]
+  }
+}

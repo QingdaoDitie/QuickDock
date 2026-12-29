@@ -53,7 +53,7 @@ async function main() {
       // Enable 设备状态 through the real settings UI and save.
       await h.js(dock, "window.quickDock.edit('settings')")
       const editor = await h.editor()
-      await h.click(editor, '.tabs button:nth-child(3)') // 设置
+      await h.click(editor, '[data-tab=settings]')
       await h.click(editor, '[data-group=widgets]')
       await h.click(editor, 'input[name=device]')
       await h.click(editor, 'footer button.primary') // 保存并关闭
@@ -100,11 +100,11 @@ async function main() {
       // Plugin management UI: move device right, change its own preference and hide the toolbox.
       await h.js(dock, "window.quickDock.edit('settings')")
       const pluginEditor = await h.editor()
-      await h.click(pluginEditor, '.tabs button:nth-child(3)')
+      await h.click(pluginEditor, '[data-tab=settings]')
       await h.click(pluginEditor, '[data-group=widgets]')
       await until(() => h.js(pluginEditor, "!!document.querySelector('[data-plugin=device] input[name=device]')"), '插件管理卡片渲染')
       await h.click(pluginEditor, '[data-set-side=right][data-plugin-kind=device]')
-      await until(() => h.js(pluginEditor, "!!document.querySelector('[data-plugin-zone=right] [data-plugin=device]')"), '设备插件卡片移到右侧')
+      await until(() => h.js(pluginEditor, "!!document.querySelector('[data-plugin-zone=right] [data-plugin-kind=device]')"), '设备插件移到右侧')
       assert.ok(await h.js(pluginEditor, `!!document.querySelector('.preview span + svg[aria-label="设备状态"]')`), '预览跟随草稿移动')
       assert.equal(await h.js(pluginEditor, "document.querySelector('input[name=device]').checked"), true)
       assert.equal(await h.js(pluginEditor, "document.querySelector('input[name=deviceGpu]').checked"), true)
@@ -140,9 +140,9 @@ async function main() {
       // Reopen the settings page, disable all plugins and keep the right-side assignment.
       await h.js(dock, "window.quickDock.edit('settings')")
       const allOffEditor = await h.editor()
-      await h.click(allOffEditor, '.tabs button:nth-child(3)')
+      await h.click(allOffEditor, '[data-tab=settings]')
       await h.click(allOffEditor, '[data-group=widgets]')
-      await until(() => h.js(allOffEditor, "!!document.querySelector('[data-plugin-zone=right] [data-plugin=device]')"), '重开后设备插件仍在右侧')
+      await until(() => h.js(allOffEditor, "!!document.querySelector('[data-plugin-zone=right] [data-plugin-kind=device]')"), '重开后设备插件仍在右侧')
       assert.equal(await h.js(allOffEditor, "document.querySelector('[data-plugin=device] input[name=device]').checked"), true)
       await h.click(allOffEditor, '[data-action=disable-all-plugins]')
       assert.equal(await h.js(allOffEditor, `document.querySelectorAll('.preview svg[aria-label]').length`), 0)

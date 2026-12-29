@@ -29,6 +29,7 @@ const meters = computed(() => {
 }
 .meter {
   flex: 1;
+  min-width: 0;
 }
 progress {
   display: block;

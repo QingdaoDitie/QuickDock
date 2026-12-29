@@ -2,9 +2,10 @@
 import { ref, watch, computed, nextTick } from 'vue'
 import { mergeTools, toolKey } from '../../../shared/prefs'
 import { splitRules } from '../../../shared/draftTools'
-import { movePlugin, pluginKinds, pluginRegistry, pluginsOnSide } from '../../../shared/plugins'
-import type { PluginPreferenceField, PluginSide } from '../../../shared/plugins'
-import type { DraftToken, Prefs, Tool, City, WidgetKind } from '../../../shared/contracts'
+import { activePluginManifests, pluginKinds, pluginRegistry, type PluginPreferenceField } from '../../../shared/plugins'
+import type { DraftToken, Prefs, Tool, City } from '../../../shared/contracts'
+import PluginLayout from './PluginLayout.vue'
+import { pluginIcon } from '../pluginIcons'
 import Updates from './Updates.vue'
 import DockPreview from './DockPreview.vue'
 import Level from './Level.vue'
@@ -17,11 +18,7 @@ import {
   Check,
   Search,
   Plus,
-  CloudSun,
   Wrench,
-  Cpu,
-  Music,
-  ChartPie,
   ArrowUp,
   ArrowDown,
   Trash2,
@@ -62,6 +59,11 @@ const emit = defineEmits<{
   message: [string]
 }>()
 const api = window.quickDock
+const pluginIssues = ref<string[]>([])
+const origins = Object.fromEntries(activePluginManifests().filter(m => m.source).map(m => [m.id, new URL(m.source!.url).origin]))
+if (props.group === 'widgets') void api.pluginIssues().then(r => {
+  if (r.ok) pluginIssues.value = r.value
+})
 const query = ref('')
 const results = ref<City[]>([])
 const searching = ref(false)
@@ -71,10 +73,6 @@ const barToggles = {
   showSearch: ['快速搜索', Search],
   showAdd: ['添加入口', Plus],
 } as const
-const pluginIcons = { weather: CloudSun, device: Cpu, music: Music, quota: ChartPie } as const
-const pluginSides: readonly PluginSide[] = ['left', 'right']
-const sideNames: Record<PluginSide, string> = { left: '应用左侧', right: '应用右侧' }
-const sidePlugins = (side: PluginSide) => pluginsOnSide(p.value, side)
 let searchId = 0
 watch(
   () => [p.value.weatherSource, query.value],
@@ -194,24 +192,23 @@ async function testPlayer() {
     playerBusy.value = false
   }
 }
-// Both sides list disabled plugins too, so layout can be arranged before enabling.
-function setPluginSide(kind: WidgetKind, side: PluginSide) {
-  if (!pluginsOnSide(p.value, side).includes(kind)) movePlugin(p.value, kind, side)
-}
-function shiftPlugin(side: PluginSide, index: number, delta: -1 | 1) {
-  const list = pluginsOnSide(p.value, side)
-  const target = index + delta
-  if (target < 0 || target >= list.length) return
-  movePlugin(p.value, list[index], side, delta < 0 ? list[target] : list[target + 1])
-}
 function disableAllPlugins() {
   for (const kind of pluginKinds) p.value[kind] = false
 }
+async function openPlugins() {
+  const result = await api.openPluginDirectory()
+  emit('message', result.ok ? '将 .plugin.json 文件放入此目录，退出并重新启动 QuickDock 后生效。' : result.message)
+}
+// Manifest fields are validated by the host and can include third-party preference names.
+const pluginValues = computed(() => p.value as Record<string, unknown>)
 function onPluginNumber(field: Extract<PluginPreferenceField, { kind: 'number' }>, event: Event) {
   const input = event.target as HTMLInputElement
-  if (Number.isFinite(input.valueAsNumber))
-    p.value[field.key] = Math.max(field.min, Math.min(field.max, Math.round(input.valueAsNumber)))
-  input.value = String(p.value[field.key])
+  if (event.type === 'input' && !input.validity.valid) return
+  if (Number.isFinite(input.valueAsNumber)) {
+    const value = input.step === 'any' ? input.valueAsNumber : Math.round(input.valueAsNumber)
+    pluginValues.value[field.key] = Math.max(field.min, Math.min(field.max, value))
+  }
+  if (event.type === 'change') input.value = String(pluginValues.value[field.key])
 }
 const shortcutProbes = ref<Record<string, string>>({})
 function probeProblem(id: string, text: string) {
@@ -228,6 +225,18 @@ const mode = computed(() => (p.value.followSystem ? 2 : p.value.dark ? 1 : 0))
 function setMode(index: number) {
   p.value.followSystem = index === 2
   if (index < 2) p.value.dark = index === 1
+}
+const hotWidths = [30, 50, 75, 100]
+function onHotWidth(event: Event) {
+  const input = event.target as HTMLInputElement
+  // Let the user type a partial number, but keep valid input ready for Ctrl+S before blur.
+  if (event.type === 'input') {
+    if (input.validity.valid && Number.isFinite(input.valueAsNumber)) p.value.hotWidth = input.valueAsNumber
+    return
+  }
+  if (Number.isFinite(input.valueAsNumber))
+    p.value.hotWidth = Math.max(5, Math.min(100, Math.round(input.valueAsNumber)))
+  input.value = String(p.value.hotWidth)
 }
 </script>
 <template>
@@ -344,7 +353,7 @@ function setMode(index: number) {
               <i><Check v-if="p.theme === key" /></i>{{ theme.name }}
             </button>
           </div>
-          <DockPreview :prefs="p" :icons="icons" :plugins="pluginIcons" />
+          <DockPreview :prefs="p" :icons="icons" />
         </div>
         <div class="card">
           <Level
@@ -382,6 +391,10 @@ function setMode(index: number) {
       <template v-if="group === 'widgets'">
         <div class="heading">
           <h2>插件管理</h2>
+          <button type="button" class="open-plugins" data-action="open-plugins" @click="openPlugins"
+            title="添加或移除 .plugin.json 文件后，请退出并重新启动 QuickDock">
+            <FolderOpen />插件目录
+          </button>
           <button
             type="button"
             class="disable-all"
@@ -392,7 +405,13 @@ function setMode(index: number) {
             全部关闭
           </button>
         </div>
-        <DockPreview :prefs="p" :icons="icons" :plugins="pluginIcons" />
+        <DockPreview :prefs="p" :icons="icons" />
+        <details v-if="pluginIssues.length" class="card plugin-hint problem">
+          <summary>插件加载遇到问题（{{ pluginIssues.length }}）</summary>
+          <p v-for="issue in pluginIssues" :key="issue">{{ issue }}</p>
+        </details>
+        <PluginLayout v-if="pluginKinds.length" v-model="p" :disabled="disabled" />
+        <p v-else>当前没有已加载的插件。</p>
         <div class="card">
           <h3>主栏按钮</h3>
           <label class="setting-line" v-for="([name, icon], key) in barToggles" :key="key">
@@ -405,21 +424,18 @@ function setMode(index: number) {
           </label>
           <p>工具箱、快速搜索和添加入口隐藏后，仍可从托盘右键菜单使用。</p>
         </div>
-        <div v-for="side in pluginSides" :key="side" class="plugin-zone" :data-plugin-zone="side">
-          <h3 class="zone-title">{{ sideNames[side] }}</h3>
-          <p v-if="!sidePlugins(side).length" class="empty-zone">暂无插件。在插件卡片上选择“{{ side === 'left' ? '左侧' : '右侧' }}”即可移到这里。</p>
+        <div class="plugin-settings">
           <div
-            v-for="(kind, i) in sidePlugins(side)"
+            v-for="kind in pluginKinds"
             :key="kind"
             class="card plugin-card"
             :class="{ off: !p[kind] }"
             :data-plugin="kind"
           >
             <div class="plugin-head">
-              <component :is="pluginIcons[kind]" :size="20" class="accent" />
+              <component :is="pluginIcon(kind)" :size="20" class="accent" />
               <span class="plugin-name">
                 {{ pluginRegistry[kind].label }}
-                <small>{{ p[kind] ? '已开启' : '已关闭' }} · {{ sideNames[side] }}</small>
               </span>
               <input
                 type="checkbox"
@@ -429,38 +445,10 @@ function setMode(index: number) {
                 :aria-label="pluginRegistry[kind].label + ' 启用'"
               />
             </div>
-            <div class="plugin-layout">
-              <div class="segment" role="group" :aria-label="pluginRegistry[kind].label + ' 位置'">
-                <button
-                  v-for="target in pluginSides"
-                  :key="target"
-                  type="button"
-                  :aria-pressed="side === target"
-                  :data-set-side="target"
-                  :data-plugin-kind="kind"
-                  @click="setPluginSide(kind, target)"
-                >
-                  {{ target === 'left' ? '左侧' : '右侧' }}
-                </button>
-              </div>
-              <div class="order-buttons">
-                <button
-                  type="button"
-                  :title="pluginRegistry[kind].label + ' 上移'"
-                  :aria-label="pluginRegistry[kind].label + ' 上移'"
-                  :disabled="i === 0"
-                  @click="shiftPlugin(side, i, -1)"
-                ><ArrowUp /></button>
-                <button
-                  type="button"
-                  :title="pluginRegistry[kind].label + ' 下移'"
-                  :aria-label="pluginRegistry[kind].label + ' 下移'"
-                  :disabled="i === sidePlugins(side).length - 1"
-                  @click="shiftPlugin(side, i, 1)"
-                ><ArrowDown /></button>
-              </div>
-            </div>
             <div class="plugin-prefs">
+              <p v-if="pluginRegistry[kind].engine === 'declarative'" class="plugin-hint">
+                外部插件 · {{ kind }} · {{ origins[kind] ? '启用后访问 ' + origins[kind] : '离线显示' }}
+              </p>
               <label
                 v-for="field in pluginRegistry[kind].preferences"
                 :key="field.key"
@@ -471,12 +459,12 @@ function setMode(index: number) {
                   v-if="field.kind === 'switch'"
                   type="checkbox"
                   :name="field.key"
-                  v-model="p[field.key]"
+                  v-model="pluginValues[field.key]"
                 />
                 <select
                   v-else-if="field.kind === 'select'"
                   :name="field.key"
-                  v-model="p[field.key]"
+                  v-model="pluginValues[field.key]"
                 >
                   <option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option>
                 </select>
@@ -486,18 +474,20 @@ function setMode(index: number) {
                     :name="field.key"
                     :min="field.min"
                     :max="field.max"
-                    :value="Number(p[field.key])"
+                    :step="pluginRegistry[kind].engine === 'declarative' ? 'any' : 1"
+                    :value="Number(pluginValues[field.key])"
+                    @input="onPluginNumber(field, $event)"
                     @change="onPluginNumber(field, $event)"
                   />
                   <small v-if="field.unit">{{ field.unit }}</small>
                 </span>
               </label>
-              <p v-if="kind === 'weather'" class="plugin-hint">{{ pluginRegistry.weather.hint }}</p>
+              <p v-if="pluginRegistry[kind].hint && (kind === 'weather' || pluginRegistry[kind].engine === 'declarative')" class="plugin-hint">{{ pluginRegistry[kind].hint }}</p>
               <template v-if="kind === 'music' && p.music">
                 <p class="plugin-hint">优先读取系统音乐文件夹下 Lyrics 目录中的「歌手 - 歌名.lrc」；在线歌词缺少本地匹配时才向 LRCLIB 查询。</p>
-                <label class="setting-line"><span>默认播放器</span></label>
+                <label class="setting-line" for="player-path">默认播放器</label>
                 <div class="row player">
-                  <input type="text" v-model="p.playerPath" aria-label="默认播放器路径" placeholder="留空时自动查找 QQ 音乐" />
+                  <input id="player-path" type="text" v-model="p.playerPath" aria-label="默认播放器路径" placeholder="留空时自动查找 QQ 音乐" />
                   <button type="button" title="选择播放器程序" @click="pickPlayer"><FolderOpen />选择</button>
                   <button type="button" data-action="test-player" :disabled="playerBusy || !p.playerPath" @click="testPlayer"><Check />测试</button>
                   <button type="button" v-if="p.playerPath" title="清除默认播放器" aria-label="清除默认播放器" @click="p.playerPath = ''"><X /></button>
@@ -507,9 +497,9 @@ function setMode(index: number) {
             </div>
           </div>
         </div>
-        <p>关闭的插件不占主栏位置，仍可调整左右归属和先后顺序；全部修改在保存后生效。</p>
+        <p>保存后应用修改。关闭插件会保留它的位置。</p>
       </template>
-      <template v-if="group === 'weather'">
+      <template v-if="group === 'weather' && pluginKinds.includes('weather')">
         <h2>天气</h2>
         <div class="card">
           <label class="setting-line"
@@ -572,11 +562,29 @@ function setMode(index: number) {
         <div class="card">
           <Level
             :saved="saved"
-            v-for="kind in ['screen', 'area', 'delay']"
+            v-for="kind in ['screen', 'area']"
             :key="kind"
             :kind="kind"
             v-model="p"
           />
+          <div class="setting-line hot-width-setting">
+            <span>横向触发宽度<small>从顶部中央向两侧延伸</small>
+              <span class="edge-preview" aria-hidden="true"><i :style="{ width: p.hotWidth + '%' }" /></span>
+            </span>
+            <div class="hot-width-options">
+              <div class="segment" role="group" aria-label="横向触发宽度" data-hot-width>
+                <button type="button" v-for="w in hotWidths" :key="w" :aria-pressed="p.hotWidth === w" @click="p.hotWidth = w">
+                  {{ w === 100 ? '全宽' : w + '%' }}
+                </button>
+              </div>
+              <label title="自定义宽度，范围 5%–100%">
+                <input type="number" name="hotWidth" aria-label="横向触发宽度百分比" min="5" max="100" step="1"
+                  :value="p.hotWidth" @input="onHotWidth" @change="onHotWidth" />
+                %
+              </label>
+            </div>
+          </div>
+          <Level :saved="saved" kind="delay" v-model="p" />
           <div class="setting-line shortcut-setting">
             <span>唤出快捷键<small v-if="shortcutProbes.preview" class="problem">{{ shortcutProbes.preview }}</small></span>
             <ShortcutInput v-model="p.shortcut" owner-id="preview" label="唤出快捷键" @problem="probeProblem('preview', $event)" />
@@ -762,24 +770,16 @@ select {
   font-size: 12px;
   color: var(--onSurfaceVariant);
 }
-.disable-all {
+.open-plugins { margin-left: auto; }
+.open-plugins, .disable-all {
   padding: 8px 14px;
   border-radius: 18px;
 }
-.plugin-zone {
+.plugin-settings {
   display: grid;
   gap: 10px;
 }
-.zone-title {
-  margin: 4px 0 0;
-  color: var(--onSurfaceVariant);
-  font-size: 13px;
-  font-weight: 600;
-}
-.empty-zone {
-  margin: 0;
-}
-.plugin-card {
+.preferences .plugin-card {
   padding-top: 12px;
   padding-bottom: 12px;
 }
@@ -793,45 +793,18 @@ select {
 }
 .plugin-name {
   flex: 1;
-  display: grid;
-  gap: 2px;
+  overflow-wrap: anywhere;
   font-weight: 600;
-}
-.plugin-name small {
-  font-weight: 400;
-  color: var(--onSurfaceVariant);
-  font-size: 11px;
-}
-.plugin-layout {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 10px;
-  flex-wrap: wrap;
-}
-.order-buttons {
-  display: inline-flex;
-  gap: 4px;
-}
-.order-buttons button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 4px;
-  border-radius: 9px;
-}
-.order-buttons button:disabled {
-  opacity: 0.35;
 }
 .plugin-prefs {
   margin-top: 6px;
 }
 .plugin-hint {
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
+.plugin-prefs .setting-line > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.plugin-prefs select { max-width: 55%; }
 .number-field {
   display: inline-flex;
   align-items: center;
@@ -855,6 +828,33 @@ select {
 }
 .problem {
   color: var(--error);
+}
+.preferences .hot-width-setting {
+  flex-wrap: wrap;
+  padding: 10px 0;
+  row-gap: 7px;
+}
+.edge-preview, .edge-preview i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+}
+.edge-preview {
+  margin-top: 6px;
+  background: var(--outlineVariant);
+}
+.edge-preview i {
+  margin: auto;
+  background: var(--primary);
+}
+.hot-width-options {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.hot-width-options .segment button { padding-inline: 10px; }
+.hot-width-options input {
+  width: 66px;
 }
 .files {
   margin: 4px 0 8px;

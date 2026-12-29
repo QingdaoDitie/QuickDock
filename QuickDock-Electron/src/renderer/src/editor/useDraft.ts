@@ -211,7 +211,7 @@ export function useDraft() {
   // The Dock snapshot omits disabled tools. Resolve missing previews only in
   // the tools editor, including unsaved additions from scan, drop and pick.
   watch(
-    () => (tab.value === 'tools' ? prefs.value.tools.map((t) => [t.id, t.icon || t.path] as const) : []),
+    () => (tab.value === 'tools' ? prefs.value.tools.map((t) => [t.id, t.icon, t.path] as const) : []),
     async (rows, _, onCleanup) => {
       let stale = false
       onCleanup(() => {
@@ -221,12 +221,52 @@ export function useDraft() {
       const upscale = prefs.value.iconUpscale
       async function worker() {
         while (!stale && queue.length) {
-          const [id, path] = queue.shift()!
-          const result = await api.icon(path, upscale)
+          const [id, custom, path] = queue.shift()!
+          let result = await api.icon(custom || path, upscale)
+          if (!stale && custom && (!result.ok || !result.value)) result = await api.icon(path, upscale)
           if (!stale && result.ok && result.value && !icons.value[id]) icons.value[id] = result.value
         }
       }
       await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker))
+    },
+  )
+  // Keep entry icons in sync when manually added, retargeted or reset to the default icon.
+  const entrySources = new Map<string, string>()
+  watch(
+    () => ({
+      active: tab.value === 'items',
+      upscale: prefs.value.iconUpscale,
+      rows: items.value.map(({ id, icon, target }) => ({ id, icon, target })),
+    }),
+    ({ active, upscale, rows }, _, onCleanup) => {
+      if (!active) return
+      for (const id of entrySources.keys()) if (!rows.some(row => row.id === id)) entrySources.delete(id)
+      const queue = rows.filter(({ id, icon, target }) => {
+        const source = icon || target
+        const key = `${icon ?? ''}\u0000${target}\u0000${upscale}`
+        const previous = entrySources.get(id)
+        if (previous && previous !== key) delete icons.value[id]
+        entrySources.set(id, key)
+        return !icons.value[id] && /^\s*"?(?:[a-z]:[\\/]|%[^%]+%[\\/])/i.test(source)
+      })
+      if (!queue.length) return
+      let stale = false
+      async function worker() {
+        while (!stale && queue.length) {
+          const { id, icon, target } = queue.shift()!
+          let r = await api.icon(icon || target, upscale, icon ? undefined : id)
+          if (!stale && icon && (!r.ok || !r.value)) r = await api.icon(target, upscale, id)
+          if (!stale && r.ok && r.value) icons.value[id] = r.value
+        }
+      }
+      // Let edits settle before asking the shell to inspect a partially typed path.
+      const timer = window.setTimeout(() => {
+        void Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker))
+      }, 150)
+      onCleanup(() => {
+        stale = true
+        clearTimeout(timer)
+      })
     },
   )
   // Preview the draft setting without writing configuration or changing the live Dock.

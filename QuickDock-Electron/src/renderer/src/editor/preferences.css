@@ -40,6 +40,10 @@
 .preferences .setting-line > :last-child {
   margin-left: auto;
 }
+.preferences .setting-line > span:first-child small {
+  display: block;
+  margin: 2px 0 0;
+}
 .preferences .setting-line > svg,
 .preferences .accent {
   color: var(--primary);
@@ -138,6 +142,7 @@
   bottom: 0;
 }
 .preferences .preview {
+  container-type: inline-size;
   height: 80px;
   margin: 14px 0 9px;
   display: flex;
@@ -160,18 +165,20 @@
   box-shadow: 0 4px 16px #0002;
 }
 .preferences .preview img {
-  max-width: 12%;
+  max-width: 10cqi;
+  flex-shrink: 1;
   object-fit: contain;
   border-radius: 7px;
 }
 .preferences .preview svg {
-  width: 19px;
-  margin: 0 3px;
+  flex: none;
+  width: clamp(14px, 3.4cqi, 19px);
+  margin: 0 1px;
 }
 .preferences label {
   cursor: pointer;
 }
-.editor input[type='checkbox']:not(.select):not(.select-all) {
+.editor input[type='checkbox']:where(:not(.select, .select-all)) {
   appearance: none;
   padding: 0;
   position: relative;

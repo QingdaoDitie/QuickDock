@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Terminal, Sparkles, ChartNoAxesColumn } from '@lucide/vue'
 import type { WidgetData } from '../../../shared/contracts'
-const props = defineProps<{ limits?: WidgetData['limits'] }>()
+const props = defineProps<{ limits?: WidgetData['limits']; interval: number }>()
 const providers = computed(() => [...new Set(props.limits?.map((l) => l.provider))])
 function time(reset: number) {
   const date = new Date(reset * 1000)
@@ -21,7 +21,7 @@ function time(reset: number) {
 }
 </script>
 <template>
-  <div class="heading"><ChartNoAxesColumn :size="17" />剩余额度<small>每 2 分钟更新</small></div>
+  <div class="heading"><ChartNoAxesColumn :size="17" />剩余额度<small>每 {{ interval }} 分钟更新</small></div>
   <div v-for="provider in providers" :key="provider" class="account">
     <div class="brand">
       <Terminal v-if="provider === 'Codex'" :size="16" /><Sparkles v-else :size="16" />{{ provider }}
@@ -54,6 +54,8 @@ function time(reset: number) {
   font-weight: 600;
 }
 .heading {
+  min-height: 28px;
+  flex-wrap: wrap;
   font-size: 14px;
 }
 .heading svg {

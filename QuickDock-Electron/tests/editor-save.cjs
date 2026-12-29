@@ -165,7 +165,7 @@ async function main() {
       assert.equal(await h.js(win, "document.querySelector('footer [data-action=save]').disabled"), true)
       await ctrl('s')
       // Dispatched on the tab strip so the shortcut still reaches the form handler while the fields are disabled.
-      await ctrl('s', { selector: '.tabs button:nth-child(1)' })
+      await ctrl('s', { selector: '[data-tab=items]' })
       await settled('已保存')
       await wait(1400) // a delayed second request would reach the main process only now
       assert.equal(saves(), n2 + 1, '保存进行中不重复提交')

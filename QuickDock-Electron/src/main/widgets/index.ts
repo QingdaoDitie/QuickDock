@@ -12,6 +12,8 @@ import { WeatherPlugin } from './plugins/weather'
 import { DevicePlugin } from './plugins/device'
 import { MusicPlugin } from './plugins/music'
 import { QuotaPlugin } from './plugins/quota'
+import { activePluginManifests } from '../../shared/plugins'
+import { Extension } from './extension'
 
 export type { WidgetPlugin } from './plugin'
 
@@ -108,14 +110,15 @@ export function widgets(
     },
   }
 
-  const music = new MusicPlugin(host)
-  const plugins: Record<WidgetKind, WidgetPlugin> = {
-    weather: new WeatherPlugin(host),
-    device: new DevicePlugin(host),
-    music,
-    quota: new QuotaPlugin(host),
+  const factories = { weather: WeatherPlugin, device: DevicePlugin, music: MusicPlugin, quota: QuotaPlugin }
+  const plugins = new Map<string, WidgetPlugin>()
+  for (const manifest of activePluginManifests()) {
+    const Factory = factories[manifest.id as keyof typeof factories]
+    if (manifest.engine === 'declarative') plugins.set(manifest.id, new Extension(host, manifest))
+    else if (Factory) plugins.set(manifest.id, new Factory(host))
   }
-  const list = Object.values(plugins)
+  const list = [...plugins.values()]
+  const music = plugins.get('music')
 
   function dispose() {
     if (disposed) return
@@ -151,11 +154,12 @@ export function widgets(
     // P13: one component refreshes without touching the others or the Dock window.
     async retry(kind: WidgetKind): Promise<Result<null>> {
       if (disposed || !active || !prefs) return fail('DENIED', '请先显示 Dock')
-      if (!prefs[kind]) return fail('DENIED', '该组件未开启')
-      return plugins[kind].retry()
+      const plugin = plugins.get(kind)
+      if (!plugin || !prefs[kind]) return fail('DENIED', '该组件未开启')
+      return plugin.retry()
     },
     async media(action: unknown) {
-      if (disposed || !active || !prefs?.music) return fail('DENIED', '音乐面板未开启')
+      if (disposed || !active || !prefs?.music || !(music instanceof MusicPlugin)) return fail('DENIED', '音乐面板未开启')
       return music.control(action)
     },
     dispose,

@@ -1,4 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { pluginDirectory } from '../widgets/pluginFiles'
 import { existsSync } from 'node:fs'
 import { app, clipboard, dialog, shell } from 'electron'
 import { installed, loginEnabled } from '../profile'
@@ -6,8 +7,9 @@ import { installingUpdate, update } from '../updates'
 import { previousDraft } from '../config/previous'
 import { exclusionMatcher, splitRules } from '../../shared/draftTools'
 import { toolKey } from '../../shared/prefs'
-import { normalizeWidgetRight, pluginKinds, pluginOrder } from '../../shared/plugins'
+import { activePluginManifests, normalizeWidgetRight, pluginKinds, pluginOrder } from '../../shared/plugins'
 import { layout } from '../dock/controller'
+import { trackDialog } from '../dock/dialogs'
 import { encode, decode } from '../config/codec'
 import { scan, dropped, loadIcon, toolItem } from '../config/imported'
 import { widgets } from '../widgets'
@@ -32,7 +34,7 @@ export function registerIpc(
   imported: Awaited<ReturnType<typeof readImported>>,
   relocate: () => void,
   preview: () => void,
-  services: { shortcuts: Shortcuts; diagnostics: Diagnostics },
+  services: { shortcuts: Shortcuts; diagnostics: Diagnostics; pluginIssues: string[] },
 ) {
   const { shortcuts, diagnostics } = services
   const channels: string[] = []
@@ -100,9 +102,8 @@ export function registerIpc(
       for (const t of source.prefs!.tools) {
         if (source !== snapshot) return
         if (!t.enabled && !t.icon) continue
-        const icon = t.icon
-          ? await loadIcon(t.icon, source.prefs!.iconUpscale)
-          : await imported.toolIcons.get(t.path, source.prefs!.iconUpscale)
+        const custom = t.icon && (await loadIcon(t.icon, source.prefs!.iconUpscale))
+        const icon = custom || (await imported.toolIcons.get(t.path, source.prefs!.iconUpscale))
         if (icon) source.icons![t.id] = icon
       }
       if (snapshot === source) publish()
@@ -155,6 +156,14 @@ export function registerIpc(
     }
   }
   ipcMain.on('qd:ready', ready)
+  handle('pluginManifests', ['dock', 'editor'], () => ok(activePluginManifests()))
+  handle('pluginIssues', ['editor'], () => ok(services.pluginIssues))
+  handle('openPluginDirectory', ['editor'], async () => {
+    const directory = pluginDirectory(store.directory)
+    await mkdir(directory, { recursive: true })
+    const problem = await shell.openPath(directory)
+    return problem ? fail('IO', '无法打开插件目录') : ok(true)
+  })
   handle('panel', ['dock'], (height) => {
     if (typeof height !== 'number' || !Number.isInteger(height) || height < 64 || height > 480)
       return fail('INVALID', '尺寸无效')
@@ -215,16 +224,19 @@ export function registerIpc(
         return fail('INVALID', '请先选择本机工具目录')
       return scanWithIcons(root, upscale === true, rules)
     }
-    const choice = await dialog.showOpenDialog(w.editor()!, {
-      properties: ['openDirectory'],
-      title: '扫描工具目录（含一级子目录）',
-    })
+    const choice = await trackDialog(
+      dialog.showOpenDialog(w.editor()!, {
+        properties: ['openDirectory'],
+        title: '扫描工具目录（含一级子目录）',
+      }),
+    )
     if (choice.canceled) return ok(null)
     chosenRoot = choice.filePaths[0]
     if (!localRoot(chosenRoot)) return fail('INVALID', '请选择本机工具目录')
     return scanWithIcons(chosenRoot, upscale === true, rules)
   })
   handle('city', ['editor'], async (input) => {
+    if (!pluginKinds.includes('weather')) return fail('NOT_FOUND', '未安装天气插件')
     const { name, source } = input as { name: unknown; source: unknown }
     if (source !== 'openmeteo' && source !== 'xiaomi') return fail('INVALID', '天气来源无效')
     if (typeof name !== 'string' || !name.trim() || name.length > 80)
@@ -246,15 +258,17 @@ export function registerIpc(
   // Locking the layout only guards direct Dock writes; the editor draft is the explicit path.
   async function confirmLocked(count: number) {
     if (!snapshot.prefs?.lockLayout) return true
-    const { response } = await dialog.showMessageBox({
-      type: 'question',
-      buttons: ['取消', '仍然修改'],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-      message: '布局已锁定',
-      detail: '这会直接改变主栏的 ' + count + ' 项内容。仍然修改？解锁可在设置的“唤出与动画”中进行。',
-    })
+    const { response } = await trackDialog(
+      dialog.showMessageBox({
+        type: 'question',
+        buttons: ['取消', '仍然修改'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        message: '布局已锁定',
+        detail: '这会直接改变主栏的 ' + count + ' 项内容。仍然修改？解锁可在设置的“唤出与动画”中进行。',
+      }),
+    )
     return response === 1
   }
   const newDrops = new Map<string, Snapshot['items'][number]>()
@@ -308,10 +322,12 @@ export function registerIpc(
     return ok(snapshot.autoStart)
   })
   handle('exportConfig', ['editor'], async () => {
-    const result = await dialog.showSaveDialog(w.editor()!, {
-      defaultPath: 'QuickDock-export.json',
-      filters: [{ name: '配置', extensions: ['json'] }],
-    })
+    const result = await trackDialog(
+      dialog.showSaveDialog(w.editor()!, {
+        defaultPath: 'QuickDock-export.json',
+        filters: [{ name: '配置', extensions: ['json'] }],
+      }),
+    )
     if (result.canceled || !result.filePath) return ok(false)
     await writeFile(result.filePath, encode(snapshot.items, snapshot.prefs))
     return ok(true)
@@ -320,10 +336,12 @@ export function registerIpc(
     ok(await previousDraft(app.getPath('appData'), store.directory)),
   )
   handle('importConfig', ['editor'], async () => {
-    const result = await dialog.showOpenDialog(w.editor()!, {
-      properties: ['openFile'],
-      filters: [{ name: '配置', extensions: ['json'] }],
-    })
+    const result = await trackDialog(
+      dialog.showOpenDialog(w.editor()!, {
+        properties: ['openFile'],
+        filters: [{ name: '配置', extensions: ['json'] }],
+      }),
+    )
     if (result.canceled) return ok(null)
     const parsed = decode(await readFile(result.filePaths[0], 'utf8'))
     return ok({
@@ -389,18 +407,20 @@ export function registerIpc(
   handle('pick', ['editor'], async (kind) => {
     if (kind !== 'folder' && kind !== 'workingDirectory' && kind !== 'app' && kind !== 'icon')
       return fail('INVALID', '选择类型无效')
-    const result = await dialog.showOpenDialog(w.editor()!, {
-      properties: [kind === 'app' || kind === 'icon' ? 'openFile' : 'openDirectory'],
-      filters:
-        kind === 'icon'
-          ? [{ name: '图标', extensions: ['png', 'jpg', 'jpeg', 'ico'] }]
-          : kind === 'app'
-            ? [
-                { name: '应用与快捷方式', extensions: ['exe', 'com', 'lnk'] },
-                { name: '所有文件', extensions: ['*'] },
-              ]
-            : [],
-    })
+    const result = await trackDialog(
+      dialog.showOpenDialog(w.editor()!, {
+        properties: [kind === 'app' || kind === 'icon' ? 'openFile' : 'openDirectory'],
+        filters:
+          kind === 'icon'
+            ? [{ name: '图标', extensions: ['png', 'jpg', 'jpeg', 'ico'] }]
+            : kind === 'app'
+              ? [
+                  { name: '应用与快捷方式', extensions: ['exe', 'com', 'lnk'] },
+                  { name: '所有文件', extensions: ['*'] },
+                ]
+              : [],
+      }),
+    )
     if (!result.canceled && kind === 'icon' && result.filePaths[0]) {
       const path = result.filePaths[0]
       const { join, extname } = await import('node:path')
@@ -488,10 +508,12 @@ export function registerIpc(
   handle('exportDiagnostics', ['editor'], async (input) => {
     const category = categoryOf(input)
     if (category === null) return fail('INVALID', '诊断类别无效')
-    const result = await dialog.showSaveDialog(w.editor()!, {
-      defaultPath: 'QuickDock-diagnostics.json',
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    })
+    const result = await trackDialog(
+      dialog.showSaveDialog(w.editor()!, {
+        defaultPath: 'QuickDock-diagnostics.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      }),
+    )
     if (result.canceled || !result.filePath) return ok(false)
     await diagnostics.dispose()
     await writeFile(result.filePath, diagnostics.export(category))

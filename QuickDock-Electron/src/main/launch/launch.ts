@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises'
 import { delimiter, extname, isAbsolute, join, resolve } from 'node:path'
 import type { Check, Item } from '../../shared/contracts'
 import { errorText, fail, ok, webUrl } from '../../shared/model'
+import { trackDialog } from '../dock/dialogs'
 
 export function expandEnv(s: string) {
   return s.replace(/%([^%]+)%/g, (_, key: string) => {
@@ -133,14 +134,16 @@ export async function launch(item: Item) {
         if (text.length > 4096 || /[\r\n\0]/.test(text))
           throw Error('仅支持最多 4096 字的单行剪贴板文本')
         const target = item.type === 'Url' ? new URL(url).host : path
-        const answer = await dialog.showMessageBox({
-          type: 'question',
-          buttons: ['取消', '允许一次'],
-          defaultId: 0,
-          cancelId: 0,
-          message: '将剪贴板文本传给 ' + target + '？',
-          detail: text.slice(0, 120),
-        })
+        const answer = await trackDialog(
+          dialog.showMessageBox({
+            type: 'question',
+            buttons: ['取消', '允许一次'],
+            defaultId: 0,
+            cancelId: 0,
+            message: '将剪贴板文本传给 ' + target + '？',
+            detail: text.slice(0, 120),
+          }),
+        )
         if (answer.response !== 1) return fail('DENIED', '已取消')
         if (item.type === 'Url') {
           const u = new URL(url)

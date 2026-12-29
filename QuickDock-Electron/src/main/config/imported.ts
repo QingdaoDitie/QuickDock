@@ -1,6 +1,7 @@
 import { loginEnabled } from '../profile'
 import { ToolIcons } from './toolIcons'
-import { shellIconFactory } from '../platform/shellIcon'
+import { shellIconFactory, type Pixels } from '../platform/shellIcon'
+import { setImmediate } from 'node:timers/promises'
 import { app, nativeImage, shell } from 'electron'
 import { join, basename, dirname, isAbsolute } from 'node:path'
 import { readFile, readdir, stat } from 'node:fs/promises'
@@ -99,12 +100,11 @@ export async function readImported(directory: string) {
       const original = originals.get(item.id)
       return original?.target === item.target ? original.icon : undefined
     },
-    icon(item: Item, upscale = false) {
+    async icon(item: Item, upscale = false) {
       const original = originals.get(item.id)
-      return loadIcon(
-        item.icon || (original?.target === item.target ? original.icon : item.target),
-        upscale,
-      )
+      const preferred = item.icon || (original?.target === item.target ? original.icon : undefined)
+      const image = preferred && (await loadIcon(preferred, upscale))
+      return image || loadIcon(item.target, upscale)
     },
   }
 }
@@ -123,32 +123,45 @@ function renderIcon(image: Electron.NativeImage, upscale: boolean) {
   if (pixels.length !== w * h * 4) return resized.toDataURL()
   return nativeImage.createFromBitmap(enhanceEdges(pixels, w, h), { width: w, height: h }).toDataURL()
 }
-const shortcutIcon = shellIconFactory()
+const shellIcon = shellIconFactory()
+const fromPixels = (px: Pixels) => nativeImage.createFromBitmap(px.data, { width: px.width, height: px.height })
+function iconPath(value: string) {
+  return value.trim().replace(/^"|"$/g, '').replace(/%([^%]+)%/g, (token, key) => process.env[key] ?? token)
+}
 async function readIcon(path: string) {
-  if (shortcutIcon && /\.lnk$/i.test(path)) {
+  // Yield between STA calls so cold-start batches don't starve input and window IPC.
+  if (shellIcon && /\.(exe|lnk|com)$/i.test(path)) await setImmediate()
+  if (shellIcon && /\.exe$/i.test(path)) {
+    // Read embedded resource 0 directly at 256px first: Explorer's getFileIcon and system
+    // image list return the generic window icon before their icon cache warms up.
+    const px = shellIcon(path, 0) ?? shellIcon(path)
+    if (px) return fromPixels(px)
+  }
+  if (shellIcon && /\.lnk$/i.test(path)) {
     let link: Electron.ShortcutDetails | undefined
     try {
       link = shell.readShortcutLink(path)
     } catch {
       // Shell namespace shortcuts may not expose a filesystem target.
     }
-    const source = (value: string) =>
-      value
-        .trim()
-        .replace(/^"|"$/g, '')
-        .replace(/%([^%]+)%/g, (token, key) => process.env[key] ?? token)
-    const custom = source(link?.icon || '')
-    const target = source(link?.target || '')
+    const custom = iconPath(link?.icon || '')
+    const target = iconPath(link?.target || '')
     const file = custom || target
     let px
     if (/^[a-z]:[\\/].*\.(exe|dll|ico|icl|cpl|mun)$/i.test(file)) {
-      px = await shortcutIcon(file, custom ? (link?.iconIndex ?? 0) : 0).catch(() => undefined)
+      px = shellIcon(file, custom ? (link?.iconIndex ?? 0) : 0)
     }
+    // If a custom icon file is gone, Explorer falls back to the shortcut target's own icon.
+    if (!px && custom && /^[a-z]:[\\/].*\.exe$/i.test(target)) px = shellIcon(target, 0)
     // Use the shell's base icon for virtual targets and unavailable icon resources.
-    px ??= await shortcutIcon(path).catch(() => undefined)
-    if (px) return nativeImage.createFromBitmap(px.data, { width: px.width, height: px.height })
+    px ??= shellIcon(path)
+    if (px) return fromPixels(px)
   }
   if (!/\.(png|jpg|jpeg|ico)$/i.test(path)) {
+    if (shellIcon && /\.com$/i.test(path)) {
+      const px = shellIcon(path)
+      if (px) return fromPixels(px)
+    }
     const large = await app.getFileIcon(path, { size: 'large' }).catch(() => null)
     return large && !large.isEmpty() ? large : app.getFileIcon(path, { size: 'normal' })
   }
@@ -161,6 +174,7 @@ async function readIcon(path: string) {
 }
 const cache = new Map<string, Promise<string>>()
 export function loadIcon(path: string, upscale = false) {
+  path = iconPath(path)
   if (!isAbsolute(path) || !/^[a-z]:[\\/]/i.test(path)) return Promise.resolve('')
   const key = (upscale ? 'enhanced:' : 'original:') + path
   const cached = cache.get(key)
@@ -170,6 +184,10 @@ export function loadIcon(path: string, upscale = false) {
     .then((image) => renderIcon(image, upscale))
     .catch(() => '')
   cache.set(key, work)
+  // Failures are transient (file mid-copy, shell not ready); do not cache them for the session.
+  void work.then((value) => {
+    if (!value && cache.get(key) === work) cache.delete(key)
+  })
   return work
 }
 export function toolItem(t: Tool): Item {

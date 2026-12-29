@@ -28,7 +28,11 @@ export class ToolIcons {
   }
 
   private async load(path: string, key: string, refresh: boolean): Promise<Icon> {
-    const file = join(this.directory, createHash('sha256').update(key).digest('hex') + '.png')
+    // v2 namespace skips v1 cache entries written while shell lookups returned generic icons.
+    const file = join(
+      this.directory,
+      createHash('sha256').update('v2\0' + key).digest('hex') + '.png',
+    )
     if (!refresh) {
       const original = await this.read(file)
       if (original) return { original }

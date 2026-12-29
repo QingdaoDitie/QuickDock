@@ -118,7 +118,11 @@ small {
   flex: 1;
   border-radius: 4px;
 }
+.summary:first-child,
 .unavailable {
-  padding-right: 30px;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
 }
 </style>

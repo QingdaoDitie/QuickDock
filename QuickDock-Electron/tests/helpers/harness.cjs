@@ -70,6 +70,7 @@ function launch(options = {}) {
       })
   }
   process.argv.push(...(options.argv ?? ['--manage']))
+  options.prepare?.(profile)
   require('../../out/main/index.js')
   const win = (role) =>
     BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('#' + role))

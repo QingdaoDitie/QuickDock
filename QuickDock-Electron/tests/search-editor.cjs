@@ -265,16 +265,22 @@ async function main() {
       }
       const densityButtons = '[data-level=density] button'
       const originalDensityIndex = () =>
-        h.js(win, `[...document.querySelectorAll('${densityButtons}')].findIndex((b) => b.querySelector('.original'))`)
+        h.js(win, `[...document.querySelectorAll('${densityButtons}')].findIndex((b) => b.hasAttribute('data-saved'))`)
 
       await clickTab('设置')
       await clickGroup('appearance')
+      assert.deepEqual(await h.js(win, `Array.from(document.querySelectorAll('.tabs button'), b => b.textContent.trim())`), ['搜索', '入口', '工具', '设置'])
+      assert.ok(await h.js(win, `!document.querySelector('.preferences').innerText.includes('原值')`))
+      assert.ok(await h.js(win, `['iconUpscale', 'alwaysShowLabels', 'largeTargets'].every(name => {
+        const box = document.querySelector('input[name=' + name + ']')
+        return Math.abs(box.getBoundingClientRect().right - box.parentElement.getBoundingClientRect().right) < 1
+      })`), '设置开关与所在行右侧对齐')
       assert.equal(await originalDensityIndex(), 1, '初始密度原值为标准档')
       await h.click(win, `${densityButtons}:nth-child(3)`)
       await clickSave()
       await settleSaved()
       await until(async () => (await originalDensityIndex()) === 2, '保存成功后密度原值基线刷新为宽松档')
-      console.log('PASS 保存后 savedPrefs 基线：新保存参数成为新的「原值」档位')
+      console.log('PASS 保存后更新档位基线，按钮不显示原值标签')
 
       // Rename a1 then immediately switch to search after Ctrl+S.
       await clickTab('入口')

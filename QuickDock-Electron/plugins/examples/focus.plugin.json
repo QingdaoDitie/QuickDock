@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 1,
+  "id": "focus",
+  "engine": "declarative",
+  "label": "专注提示",
+  "icon": "clock",
+  "width": 112,
+  "compactWidth": 40,
+  "preferences": [
+    { "kind": "number", "key": "minutes", "label": "专注时长", "min": 5, "max": 90, "default": 25, "unit": "分钟" }
+  ],
+  "view": {
+    "button": "专注 {{minutes}} 分",
+    "lines": ["只做一件事，持续 {{minutes}} 分钟。", "结束后起身活动，休息 5 分钟。"]
+  }
+}

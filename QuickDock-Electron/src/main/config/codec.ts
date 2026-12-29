@@ -1,13 +1,26 @@
 import { randomUUID } from 'node:crypto'
 import { validateDraft } from '../../shared/model'
 import { validatePrefs } from '../../shared/prefs'
+import { pluginPreferenceFields } from '../../shared/plugins'
+import { PLUGIN_PREF_PREFIX } from '../../shared/pluginManifest'
 import type { Item, Prefs } from '../../shared/contracts'
 export class Unsupported extends Error {}
 // Older partial profiles inherited device=true. Keep explicitly stored values, including
 // malformed ones, for validation. A new profile without settings uses the current defaults.
 export function validateStoredPrefs(settings: unknown) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw Error('设置格式错误')
-  return validatePrefs('widgetRight' in settings ? settings : { device: true, ...settings })
+  const stored: Record<string, unknown> = 'widgetRight' in settings ? { ...settings } : { device: true, ...settings }
+  // Changing a third-party manifest must not lock the user's entire configuration.
+  // Apply defaults only to obsolete plugin fields when loading, keeping live saves strict.
+  for (const [key, field] of pluginPreferenceFields()) {
+    if (!key.startsWith(PLUGIN_PREF_PREFIX) || !Object.hasOwn(stored, key)) continue
+    const value = stored[key]
+    if (typeof value !== typeof field.default ||
+        (field.kind === 'select' && !field.options.some(o => o.value === value)) ||
+        (field.kind === 'number' && typeof value === 'number' && (value < field.min || value > field.max || !Number.isFinite(value))))
+      delete stored[key]
+  }
+  return validatePrefs(stored)
 }
 export function decode(text: string) {
   const data = JSON.parse(text.replace(/^\uFEFF/, ''))

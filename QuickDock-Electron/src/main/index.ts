@@ -13,6 +13,8 @@ import { createWindows } from './windows/factory'
 import { createTray } from './tray'
 import { installInterrupted, takeDiscardAuthorization } from './updates'
 import { errorText } from '../shared/model'
+import { configurePluginManifests } from '../shared/plugins'
+import { discoverPlugins } from './widgets/pluginFiles'
 
 let tray: ReturnType<typeof createTray> | undefined
 let pendingEditor = false
@@ -40,6 +42,8 @@ async function start() {
     join(app.getPath('userData'), 'profile'),
     writePause > 0 ? (stage) => (stage === 'write' ? new Promise((r) => setTimeout(r, writePause)) : undefined) : undefined,
   )
+  const plugins = await discoverPlugins(store.directory)
+  configurePluginManifests(plugins.manifests)
   const imported = await readImported(store.directory)
   const data = await store.load(imported.decorate)
   if (data.warning) {
@@ -68,6 +72,7 @@ async function start() {
   ipc = registerIpc(w, store, () => controls?.hide(), imported, () => controls?.move(), () => controls?.preview(), {
     shortcuts: shortcutManager(),
     diagnostics,
+    pluginIssues: plugins.issues,
   })
   const dock = w.start()
   controls = controller(

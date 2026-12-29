@@ -19,6 +19,8 @@ import type { PluginSide } from '../../../shared/plugins'
 import { defaults } from '../../../shared/prefs'
 import { themeVars } from '../theme'
 import { dockPluginUI } from './registry'
+import ExtensionButton from './widgets/ExtensionButton.vue'
+import ExtensionPanel from './widgets/ExtensionPanel.vue'
 import { autoCompact, enabledOnSide, planPluginMove } from './layout'
 
 const api = window.quickDock
@@ -32,6 +34,9 @@ const leftKinds = computed(() => enabledOnSide(p.value, 'left'))
 const rightKinds = computed(() => enabledOnSide(p.value, 'right'))
 const isWidgetKind = (value: string): value is WidgetKind =>
   (pluginKinds as readonly string[]).includes(value)
+function extensionProps(id: WidgetKind) {
+  return pluginRegistry[id].engine === 'declarative' ? { pluginId: id } : {}
+}
 const windowWidth = ref(window.innerWidth)
 const compact = computed(() => autoCompact(p.value, state.value.items.length, windowWidth.value))
 // P45: the OS preference only applies while the saved theme follows the system.
@@ -144,6 +149,10 @@ watch([panel, notice, tools, menu], async () => {
   if (h > base.value && (panel.value || notice.value || menu.value)) void api.panel(h)
   else shrink = window.setTimeout(() => api.panel(base.value), p.value.collapseMs)
 })
+watch(
+  () => isWidgetKind(panel.value) && !p.value[panel.value],
+  disabled => { if (disabled) panel.value = '' },
+)
 watch(
   () => p.value.showTools,
   (show) => {
@@ -306,8 +315,9 @@ async function drop(e: DragEvent, id = '') {
         @drop="onPluginDrop($event, 'left')"
       >
         <component
-          :is="dockPluginUI[kind].button"
+          :is="dockPluginUI[kind]?.button ?? ExtensionButton"
           v-for="kind in leftKinds"
+          v-bind="extensionProps(kind)"
           :key="kind"
           :data-widget="kind"
           :draggable="!p.lockLayout"
@@ -364,8 +374,9 @@ async function drop(e: DragEvent, id = '') {
         @drop="onPluginDrop($event, 'right')"
       >
         <component
-          :is="dockPluginUI[kind].button"
+          :is="dockPluginUI[kind]?.button ?? ExtensionButton"
           v-for="kind in rightKinds"
+          v-bind="extensionProps(kind)"
           :key="kind"
           :data-widget="kind"
           :draggable="!p.lockLayout"
@@ -386,7 +397,7 @@ async function drop(e: DragEvent, id = '') {
         @click="toggle('tools')"
         :class="{ active: panel === 'tools' }"
       >
-        <Wrench fill="currentColor" />
+        <Wrench />
       </button>
       <button v-if="p.showSearch" title="快速搜索" @click="api.edit('search')"><Search /></button>
       <button v-if="p.showAdd" title="添加入口" @click="api.edit('add')"><Plus /></button>
@@ -395,7 +406,9 @@ async function drop(e: DragEvent, id = '') {
       </button>
     </header>
     <Transition name="pop">
-      <section v-if="panel" :key="panel" class="surface" :class="panel">
+      <section v-if="panel" :key="panel" class="surface"
+        :class="isWidgetKind(panel) && pluginRegistry[panel].engine === 'declarative' ? 'extension' : panel"
+        :data-panel="panel">
         <button
           v-if="isWidgetKind(panel)"
           type="button"
@@ -428,8 +441,9 @@ async function drop(e: DragEvent, id = '') {
           <button v-if="!tools.length" @click="api.edit('manage')">到管理窗口的工具页添加程序</button>
         </template>
         <component
-          :is="dockPluginUI[panel].panel"
+          :is="dockPluginUI[panel]?.panel ?? ExtensionPanel"
           v-else-if="isWidgetKind(panel)"
+          v-bind="extensionProps(panel)"
           :prefs="p"
           :data="data"
         />
@@ -638,25 +652,22 @@ header > button.active {
   color: var(--onSurfaceVariant);
   font-size: 11px;
 }
-section {
-  position: relative;
-}
 section .refresh {
-  position: absolute;
-  right: 10px;
-  top: 8px;
+  /* The first flex/grid row flows beside the button. Later rows use the full panel. */
+  float: right;
+  margin-left: 10px;
   width: 28px;
   height: 28px;
   padding: 0;
   border-radius: 8px;
-  opacity: 0.7;
+  color: var(--onSurfaceVariant);
 }
 section .refresh:hover {
   background: var(--hover);
 }
 section .refresh svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 .status {
   position: absolute;

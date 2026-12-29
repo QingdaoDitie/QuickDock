@@ -1,5 +1,6 @@
 import type { Item, Prefs, WidgetKind } from './contracts'
 import { displayName, normalizeItem } from './model'
+import { pluginRegistry } from './plugins'
 
 // A row that cannot be normalized is compared exactly as it is.
 function canonical(item: Item): Item {
@@ -266,10 +267,4 @@ export function pauseLabel(ms: number): string {
   )
 }
 
-const widgetNames: Record<WidgetKind, string> = {
-  weather: '天气',
-  device: '设备状态',
-  music: '系统媒体',
-  quota: 'AI 额度',
-}
-export const widgetLabel = (kind: WidgetKind) => widgetNames[kind]
+export const widgetLabel = (kind: WidgetKind) => kind === 'weather' ? '天气' : pluginRegistry[kind]?.label ?? kind

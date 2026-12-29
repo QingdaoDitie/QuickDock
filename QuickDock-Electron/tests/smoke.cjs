@@ -177,16 +177,17 @@ const run = async () => {
   assert.ok(editor?.isVisible())
   const edit = (s) => editor.webContents.executeJavaScript(s)
   assert.ok(await edit("!!document.querySelector('.palettes')"))
-  await edit("document.querySelectorAll('.tabs button')[1].click()")
+  assert.deepEqual(await edit("Array.from(document.querySelectorAll('.tabs button'), b => b.textContent.trim())"), ['搜索', '入口', '工具', '设置'])
+  await edit("document.querySelector('[data-tab=tools]').click()")
   await sleep(300)
   results.toolsEditor = await edit("document.querySelectorAll('.tool').length")
   await save(editor, 'editor')
-  await edit("document.querySelectorAll('.tabs button')[3].click()")
+  await edit("document.querySelector('[data-tab=search]').click()")
   await sleep(300)
   // Each result row is one li; action buttons and tag chips are not counted.
   results.search = await edit("document.querySelectorAll('section li.result').length")
   assert.equal(results.search, results.items + results.tools.count)
-  await edit("document.querySelectorAll('.tabs button')[0].click()")
+  await edit("document.querySelector('[data-tab=items]').click()")
   await sleep(150)
   assert.equal(await edit("document.querySelector('.advanced').open"), false)
   await edit("document.querySelector('.advanced summary').click()")
@@ -207,7 +208,7 @@ const run = async () => {
   assert.equal(await edit("document.querySelector('.actions button:nth-child(3)').disabled"), false)
   await edit("document.querySelector('.actions button:nth-child(3)').click()")
   await sleep(150)
-  await edit("document.querySelectorAll('.tabs button')[2].click()")
+  await edit("document.querySelector('[data-tab=settings]').click()")
   await sleep(300)
   assert.equal(await edit("document.querySelectorAll('input[type=number],input[type=color]').length"), 0)
   await save(editor, 'settings')
@@ -228,7 +229,8 @@ const run = async () => {
   assert.ok(original.every((n, i) => enhanced[i] >= n))
   await clickSetting('[data-theme=iris]')
   await clickSetting('.heading .segment button:first-child')
-  assert.ok(await edit("!!document.querySelector('[data-level=density] [aria-pressed=true] .original')"))
+  assert.ok(await edit("!!document.querySelector('[data-level=density] [aria-pressed=true][data-saved]')"))
+  assert.ok(await edit("!document.querySelector('.preferences').innerText.includes('原值')"))
   await clickSetting('[data-level=density] button:first-child')
   assert.ok(await edit("document.querySelector('.level p').innerText.includes('26 px')"))
   await clickSetting('[data-level=density] button:last-child')
@@ -282,7 +284,7 @@ const run = async () => {
       await run('document.querySelector(' + JSON.stringify(selector) + ').click()')
       await sleep(250)
     }
-    await click('.tabs button:nth-child(2)')
+    await click('[data-tab=tools]')
     return { win, run, click }
   }
   const first = await openTools()
@@ -313,7 +315,7 @@ const run = async () => {
     a.querySelector('.tool-icon').click()
   })()`)
   await sleep(250)
-  await first.click('.tabs button:nth-child(3)')
+  await first.click('[data-tab=settings]')
   await first.click('[data-group=system]')
   assert.equal(await first.run("document.body.innerText.includes('窗口与托盘图标')"), false)
   await first.click('footer button.primary')
@@ -362,7 +364,7 @@ const run = async () => {
     [true, true],
   ]) {
     const settings = await openTools()
-    await settings.click('.tabs button:nth-child(3)')
+    await settings.click('[data-tab=settings]')
     await settings.click('[data-group=widgets]')
     for (const [name, value] of [
       ['showSearch', search],

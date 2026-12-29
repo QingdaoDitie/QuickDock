@@ -1,85 +1,44 @@
 import type { Prefs, Tool } from './contracts'
 import { validId } from './model'
 import { acceleratorProblem, normalizeAccelerator } from './shortcuts'
-import { normalizeWidgetRight, pluginKinds, pluginOrder } from './plugins'
+import {
+  defaults as activeDefaults,
+  normalizeWidgetRight,
+  pluginKinds,
+  pluginOrder,
+  pluginPreferenceFields,
+} from './plugins'
 export const widgetKinds = pluginKinds
-export const defaults: Prefs = {
-  tools: [],
-  root: '',
-  theme: 'lagoon',
-  weatherSource: 'openmeteo',
-  locationKey: '',
-  dark: true,
-  color: '#181d24',
-  opacity: 0.9,
-  size: 32,
-  gap: 5,
-  hotWidth: 30,
-  delay: 200,
-  edge: 4,
-  hover: true,
-  iconUpscale: false,
-  screen: 'primary',
-  shortcut: '',
-  weather: false,
-  weatherAlerts: true,
-  rainChanges: true,
-  device: false,
-  deviceGpu: true,
-  music: false,
-  onlineLyrics: false,
-  quota: false,
-  quotaProvider: 'auto',
-  quotaInterval: 2,
-  showSearch: true,
-  showAdd: true,
-  showTools: true,
-  city: '北京',
-  lat: 39.9,
-  lon: 116.4,
-  interval: 30,
-  toolsSize: 24,
-  showMs: 180,
-  hideMs: 180,
-  expandMs: 160,
-  collapseMs: 160,
-  previewMs: 1800,
-  followSystem: false,
-  lockLayout: false,
-  searchShortcut: '',
-  playerPath: '',
-  scanExclude: '',
-  widgetOrder: widgetKinds.join(','),
-  widgetRight: '',
-  compactWidgets: false,
-  alwaysShowLabels: false,
-  largeTargets: false,
-  hoverStrength: 'light',
+export const defaults = activeDefaults
+
+const coreBounds: Record<string, [number, number]> = {
+  opacity: [0.45, 1],
+  size: [20, 48],
+  gap: [0, 20],
+  hotWidth: [5, 100],
+  delay: [0, 2000],
+  edge: [1, 20],
+  lat: [-90, 90],
+  lon: [-180, 180],
+  interval: [5, 180],
+  quotaInterval: [1, 30],
+  toolsSize: [18, 40],
+  showMs: [0, 1000],
+  hideMs: [0, 1000],
+  expandMs: [0, 1000],
+  collapseMs: [0, 1000],
+  previewMs: [0, 10000],
 }
-// Any stored value becomes a complete permutation, so unknown or missing kinds cannot break rendering.
+
 export const widgetOrder = pluginOrder
+
 export function validatePrefs(input: unknown): Prefs {
-  if (!input || typeof input !== 'object') throw Error('设置格式错误')
-  const p = { ...defaults }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('设置格式错误')
+  const p = { ...defaults, tools: [] } as Prefs
   const fields = input as Record<string, unknown>
-  const bounds: Record<string, number[]> = {
-    opacity: [0.45, 1],
-    size: [20, 48],
-    gap: [0, 20],
-    hotWidth: [5, 100],
-    delay: [0, 2000],
-    edge: [1, 20],
-    lat: [-90, 90],
-    lon: [-180, 180],
-    interval: [5, 180],
-    quotaInterval: [1, 30],
-    toolsSize: [18, 40],
-    showMs: [0, 1000],
-    hideMs: [0, 1000],
-    expandMs: [0, 1000],
-    collapseMs: [0, 1000],
-    previewMs: [0, 10000],
-  }
+  const dynamic = pluginPreferenceFields()
+  const bounds: Record<string, [number, number]> = { ...coreBounds }
+  for (const [key, field] of dynamic) if (field.kind === 'number') bounds[key] = [field.min, field.max]
   for (const [k, v] of Object.entries(defaults)) {
     if (k === 'tools' || !(k in fields)) continue
     const val = fields[k]
@@ -96,17 +55,19 @@ export function validatePrefs(input: unknown): Prefs {
     acceleratorProblem(p.searchShortcut)
   )
     throw Error('快捷键或显示器设置无效')
-  // Canonical forms make conflict checks reliable regardless of how the combo was typed.
   p.shortcut = normalizeAccelerator(p.shortcut)
   p.searchShortcut = normalizeAccelerator(p.searchShortcut)
   if (!['lagoon', 'blue', 'iris', 'apricot'].includes(p.theme)) throw Error('主题无效')
-  if (!['openmeteo', 'xiaomi'].includes(p.weatherSource)) throw Error('天气来源无效')
+  if ('weatherSource' in defaults && !['openmeteo', 'xiaomi'].includes(p.weatherSource)) throw Error('天气来源无效')
   if (!['light', 'strong'].includes(p.hoverStrength)) throw Error('悬停放大档位无效')
   if (p.playerPath && !/^[a-z]:[\\/][^\0]+\.exe$/i.test(p.playerPath)) throw Error('播放器路径无效')
-  if (!['auto', 'Codex', 'Claude'].includes(p.quotaProvider)) throw Error('额度来源无效')
+  if ('quotaProvider' in defaults && !['auto', 'Codex', 'Claude'].includes(p.quotaProvider)) throw Error('额度来源无效')
+  for (const [key, field] of dynamic)
+    if (field.kind === 'select' && !field.options.some((o) => o.value === (p as Record<string, unknown>)[key]))
+      throw Error('设置选项无效 ' + field.label)
   p.widgetOrder = widgetOrder(p.widgetOrder)
   p.widgetRight = normalizeWidgetRight(p.widgetRight, p.widgetOrder)
-  if (!/^[\w:.-]{0,120}$/.test(p.locationKey)) throw Error('天气地点编号无效')
+  if ('locationKey' in defaults && !/^[\w:.-]{0,120}$/.test(p.locationKey)) throw Error('天气地点编号无效')
   if (!/^#[a-f0-9]{6}$/i.test(p.color)) throw Error('颜色无效')
   const validIcon = (path: unknown) =>
     typeof path === 'string' && path.length <= 2048 && /^[a-z]:[\\/][^\0]*\.(ico|png|jpe?g)$/i.test(path)

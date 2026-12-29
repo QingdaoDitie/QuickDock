@@ -25,11 +25,11 @@ export const presets: Record<string, Preset> = {
     ],
   },
   area: {
-    label: '顶部感应区',
+    label: '触发高度',
     options: [
-      ['窄', { hotWidth: 15, edge: 2 }],
-      ['标准', { hotWidth: 30, edge: 4 }],
-      ['宽', { hotWidth: 60, edge: 6 }],
+      ['低', { edge: 2 }],
+      ['标准', { edge: 4 }],
+      ['高', { edge: 8 }],
     ],
   },
   delay: {
@@ -93,7 +93,7 @@ export function detail(p: Prefs, kind: string) {
     case 'opacity':
       return `不透明度 ${Number((p.opacity * 100).toFixed(2))}%`
     case 'area':
-      return `宽度 ${p.hotWidth}% · 高度 ${p.edge} px`
+      return `顶部向下 ${p.edge} px`
     case 'delay':
       return ms(p.delay)
     case 'animation':
@@ -116,7 +116,7 @@ export function levels(kind: string, saved: Prefs) {
   let original = selected(saved, preset)
   if (original < 0) {
     const keys = Object.keys(options[0][1]) as (keyof Prefs)[]
-    const old = Object.fromEntries(keys.map((k) => [k, saved[k]]))
+    const old = Object.fromEntries(keys.map((k) => [k, saved[k]])) as Partial<Prefs>
     let distance = Infinity
     options.forEach(([label, v], i) => {
       if (label === '关闭') return

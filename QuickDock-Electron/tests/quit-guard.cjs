@@ -262,7 +262,7 @@ async function installGrant() {
         finally { db.close() }
       }
       const dirtyName = async (value) => {
-        await h.click(activeWin, '.tabs button:first-child')
+        await h.click(activeWin, '[data-tab=items]')
         await until(() => h.js(activeWin, "!!document.querySelector('.pair input')"), '入口名称输入框可见')
         await h.type(activeWin, '.pair input', value)
         await until(() => h.js(activeWin, "!!document.querySelector('[data-dirty]')"), '草稿已标脏')
@@ -279,7 +279,7 @@ async function installGrant() {
       }
       await install()
       await until(() => heldClean, '干净草稿安装发送 prepareDiscard', 8000)
-      await h.click(activeWin, '.tabs button:first-child')
+      await h.click(activeWin, '[data-tab=items]')
       await h.type(activeWin, '.pair input', '确认后才输入的脏内容')
       await wait(200)
       origSendClean('qd:prepareDiscard', heldClean)
@@ -320,7 +320,7 @@ async function installGrant() {
       }
       await install()
       await until(() => heldPrepare, '主进程发送 prepareDiscard 握手', 8000)
-      await h.click(activeWin, '.tabs button:first-child')
+      await h.click(activeWin, '[data-tab=items]')
       await h.type(activeWin, '.pair input', '草稿B')
       await wait(200) // let the newer version report reach main before answering the attempt
       const payload = heldPrepare
@@ -335,7 +335,7 @@ async function installGrant() {
       console.log('PASS C05 脏 A 变脏 B（含确认消息延迟）：旧授权失效，草稿保留，未自动退出')
 
       // New edits remain editable and saveable after the cancelled install quit.
-      await h.click(activeWin, '.tabs button:first-child')
+      await h.click(activeWin, '[data-tab=items]')
       await h.type(activeWin, '.pair input', '草稿B-取消后可保存')
       await h.click(activeWin, 'footer [data-action=save]')
       await until(async () => (await h.text(activeWin, 'footer [role=alert]'))?.includes('已保存'), '取消退出后保存成功')
@@ -350,7 +350,7 @@ async function installGrant() {
       activeWin.close = () => { closeCalled = true }
       await install()
       await until(() => closeCalled, '主进程核对令牌后发起窗口关闭', 8000)
-      await h.click(activeWin, '.tabs button:first-child')
+      await h.click(activeWin, '[data-tab=items]')
       await until(() => h.js(activeWin, "!!document.querySelector('.pair input')"), '切换回入口标签')
       // Edit synchronously and close immediately, before any newer report can round-trip.
       await h.js(activeWin, `(() => {
@@ -384,7 +384,7 @@ async function installGrant() {
       app.quit()
       await until(() => h.prompts.count === promptsQuit + 1, '重开编辑器后的普通退出重新询问，不复用旧授权')
       assert.equal(quit, false)
-      await h.click(activeWin, '.tabs button:first-child')
+      await h.click(activeWin, '[data-tab=items]')
       await until(() => h.js(activeWin, "!!document.querySelector('.pair input')"), '取消普通退出后切回入口标签')
       assert.equal(await h.js(activeWin, "document.querySelector('.pair input').value"), '重开后未保存')
       await openSystem()

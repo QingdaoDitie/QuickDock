@@ -1,0 +1,9 @@
+{
+  "current": {
+    "time": "2026-06-01T09:00",
+    "temperature_2m": 21.3,
+    "relative_humidity_2m": 68,
+    "wind_speed_10m": 3.8
+  },
+  "current_units": { "wind_speed_10m": "m/s" }
+}

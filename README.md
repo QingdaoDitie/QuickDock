@@ -57,6 +57,8 @@ QuickDock 是一款常驻 Windows 托盘的桌面启动栏。常用程序放在�
 
 ## 数据与联网
 
+新版支持把 `.plugin.json` 文件放入「设置 → 插件管理 → 插件目录」，从托盘退出并重启后启用。移走 `weather.plugin.json` 可取消天气注册。详见[中文插件开发指南](QuickDock-Electron/plugins/README.md)及[天气插件示例](QuickDock-Electron/plugins/examples/coastal-weather.plugin.json)。启用外部数据插件前请确认卡片上显示的访问地址。
+
 新安装时，天气、设备状态、音乐和 AI 额度插件默认关闭。可在「设置 → 插件管理」中启用，拖动插件可调整顺序或移到应用区另一侧。升级保留原有设置。天气查询会发送城市或位置参数。启用在线歌词后，如果找不到本地歌词，会向 LRCLIB 查询歌名和歌手。检查更新会访问 GitHub Releases。请勿公开包含本地路径和启动参数的配置、日志或数据库。
 
 ## 开发与窗口回归
@@ -68,7 +70,7 @@ pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test           # 单元测试，无需桌面或网络
 pnpm build          # 类型检查、三端构建与 .NET 媒体桥发布
-pnpm test:window    # 显式清单窗口回归（11 项，需交互式桌面与已构建 out/）
+pnpm test:window    # 按清单运行窗口回归，需交互式桌面与已构建 out/
 pnpm test:window --only editor-close
 pnpm test:window --list
 pnpm test:window:probe   # 桌面探测：有桌面 exit 0，无桌面 exit 3

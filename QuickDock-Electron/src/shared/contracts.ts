@@ -17,7 +17,9 @@ export type Check = { state: 'ok' | 'missing' | 'unknown'; message: string }
 export type Tool = { id: string; name: string; path: string; enabled: boolean; icon?: string }
 export type WeatherSource = 'openmeteo' | 'xiaomi'
 export type City = { name: string; lat: number; lon: number; locationKey?: string }
-export type Prefs = {
+// The loader validates third-party IDs before they can index the flat preference bag.
+type ExtensionId = string & { readonly __extensionId: unique symbol }
+export type Prefs = Partial<Record<ExtensionId, boolean>> & {
   theme: 'lagoon' | 'blue' | 'iris' | 'apricot'
   weatherSource: WeatherSource
   locationKey: string
@@ -113,6 +115,16 @@ export type WidgetData = {
     lyrics?: { time: number; text: string }[]
   }
   weatherError?: string
+  // Data of declarative extension plugins, keyed by manifest id.
+  plugins?: Record<string, DeclarativePluginData>
+}
+export type DeclarativePluginData = {
+  text: string
+  lines: string[]
+  items?: { title: string; subtitle?: string }[]
+  error?: string
+  stale?: boolean
+  updatedAt?: number
 }
 export type Snapshot = {
   prefs?: Prefs
@@ -133,7 +145,8 @@ export type EditorMode = 'previous' | 'add' | 'manage' | 'search' | 'settings'
 export type EditorRequest = { select?: string; action?: 'icon' }
 export type EditOptions = EditorRequest & { mode: EditorMode }
 export type TileAction = 'edit' | 'folder' | 'copy' | 'icon' | 'remove'
-export type WidgetKind = 'weather' | 'device' | 'music' | 'quota'
+// Built-in kinds are union members for type safety; at runtime active manifests may add more ids.
+export type WidgetKind = 'weather' | 'device' | 'music' | 'quota' | ExtensionId
 export type Picker = 'app' | 'folder' | 'workingDirectory' | 'icon'
 export type DockMotion = { visible: boolean; token: number }
 export type Unsubscribe = () => void
@@ -186,6 +199,9 @@ export interface QuickDockAPI {
   tool(id: string): Promise<Result<null>>
   media(action: string | { seekMs: number; trackId: string }): Promise<Result<null>>
   widgets(fn: (data: WidgetData) => void): Unsubscribe
+  pluginManifests(): Promise<Result<import('./pluginManifest').PluginManifest[]>>
+  openPluginDirectory(): Promise<Result<boolean>>
+  pluginIssues(): Promise<Result<string[]>>
   scan(
     root?: string,
     upscale?: boolean,

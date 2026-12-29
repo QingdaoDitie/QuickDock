@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 1,
+  "id": "weather",
+  "label": "天气预报",
+  "width": 100,
+  "compactWidth": 50,
+  "hint": "城市、天气接口与气象预警在「天气」设置页配置",
+  "icon": "cloud",
+  "order": 10,
+  "engine": "builtin",
+  "backend": "weather",
+  "defaultEnabled": false,
+  "preferences": [
+    { "key": "interval", "label": "天气刷新间隔", "kind": "number", "default": 30, "min": 5, "max": 180, "unit": "分钟" },
+    { "key": "rainChanges", "label": "降雨变化提醒", "kind": "switch", "default": true, "hint": "开启后即使 Dock 隐藏也会后台检查降雨变化" }
+  ],
+  "defaults": {
+    "weatherSource": "openmeteo",
+    "locationKey": "",
+    "weatherAlerts": true,
+    "city": "北京",
+    "lat": 39.9,
+    "lon": 116.4
+  }
+}

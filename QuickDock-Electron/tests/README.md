@@ -25,6 +25,10 @@
 | `toast-recycle.cjs` | F07 提示窗生命周期：3 秒隐藏、闲置回收窗口销毁、连续提示复用同一窗口且旧定时器不误关新提示、回收后再次提示可重建（用 `QD_TOAST_IDLE_MS=1500` 缩短等待） | `pnpm build`、桌面会话；不联网 | 无 | 否 | `h.finish()` 尽力删除临时目录 | F07 |
 | `widgets-channel.cjs` | 首次启动插件全关、隐藏时停止推送与重试、重显补发、独立刷新。操作插件管理页验证预览、位置、GPU 开关、额度偏好、隐藏工具箱和全部关闭 | `pnpm build`、桌面会话；不联网 | 设备插件开启时主进程可能短暂启动 `out/native/DockMedia.exe`（随退出结束） | 创建临时托盘图标；不注册全局快捷键 | `h.finish()` 尽力删除临时目录 | E01、E05、E06、P13 |
 | `plugin-layout.cjs` | 旧布局迁移、跨应用区移动、SQLite 持久化、保存冲突、权限、草稿保护与布局锁定 | `pnpm build`、桌面会话；不联网 | 设备插件可能启动 `DockMedia.exe` | 临时托盘图标 | `h.finish()` 尽力删除临时目录 | 插件布局 |
+| `settings-layout.cjs` | 模拟额度数据验证刷新按钮间距、音乐图标、设置页插件拖放、键盘调整与保存 | `pnpm build`、桌面会话，不联网 | 无 | 临时托盘图标 | `h.finish()` 尽力删除临时目录 | 设置布局 |
+| `extension-ui.cjs` | 从临时目录加载清单，使用模拟响应验证外部插件按钮、刷新、纯文本渲染、天气移除和偏好保存 | `pnpm build`、桌面会话，不联网 | 无 | 打开目录使用替身 | `h.finish()` 尽力删除临时目录 | 外部插件 |
+| `packaged-plugins.cjs` | 加载打包的 ASAR，在同一临时配置中移除天气、安装并启用示例、重启、恢复天气 | 参数为打包后的 `win-unpacked` 路径，需要桌面，不联网 | 自身 Electron 子进程 | 临时托盘图标 | 尽力清理临时目录 | 成品插件 |
+| `hotzone-window.cjs` | 模拟指针和前台窗口状态，检查设置窗口打开时边缘唤出、收起、全屏抑制及宽高保存 | `pnpm build`、Windows 桌面会话，不联网 | 无 | 临时托盘图标，不移动真实鼠标 | `h.finish()` 尽力删除临时目录 | 顶部热区 |
 | `shortcut-conflicts.cjs` | P09/P24/P35 全局快捷键：外部占用与内部冲突即时提示、唤出键失败回退上次有效绑定；单入口热键冲突提示、删除入口或取消绑定后释放；独立搜索热键打开搜索而不唤出 Dock | `pnpm build`、桌面会话；不联网 | 无 | **是（短暂）**。包装并真实调用 `globalShortcut.register/unregister`，使用 `Ctrl+Alt+F12`、`Ctrl+Shift+F12` 等组合；退出前 `unregisterAll` | `h.finish()` 尽力删除临时目录，退出前注销本进程全部全局快捷键 | P09、P24、P35 |
 | `drag.cjs` | 用调试协议模拟把一个真实 `.lnk` 拖到 Dock，断言只保存一条且目标、类型正确 | `pnpm build`、桌面会话；不联网 | 无（组件全关） | 否。`--preview` 显示 Dock 直到退出 | 不清理，`QuickDock-drop-*` 残留 | K01、K02 |
 | `icon.cjs` | 三个受控快捷方式（系统图标、自带图标、失效目标）的图标尺寸与状态。设置 `QUICKDOCK_TEST_LINK` 可追加一个真实快捷方式并输出预览图 | `pnpm build`、桌面会话；不联网 | 无 | 追加的真实快捷方式只读取图标 | 不清理，`QuickDock-icon-*` 残留 | K08、K10 |
@@ -49,6 +53,8 @@
 | `refreshChecks.test.ts` | 入口检查结果合并发送，慢目标不阻塞首批，过期结果丢弃 | `pnpm test` | 无 | 否 | 无需 | E03、E04 |
 | `shellIcon.test.ts` | Windows 外壳读取 notepad 图标像素，缺失文件回退 | `pnpm test`，仅 Windows | 无 | 否。只调用系统外壳接口读图标 | 无需 | K08、K10 |
 | `tool-cache.test.ts` | 工具图标缓存并发合并、跨启动复用、刷新与失败重试 | `pnpm test` | 无 | 否。临时目录 `qd-cache-*` | 不清理 | K10 |
+| `extension-manifest.test.ts` | 内置清单单次种子化与删除不补回、外部插件文件安装/移除、URL 与原型链安全边界、声明式请求启停与纯文本渲染 | `pnpm test` | 替身 `fetch`，不联网 | 否。临时目录 `qd-plugins-*` | `finally` 中删除 | 插件文件与声明式运行时 |
+| `plugin-storage.test.ts` | 删除天气或更新外部插件清单后 SQLite 配置仍可读取与保存，清理缺席插件偏好和布局 | `pnpm test` | 无 | 否。临时目录 `qd-upgrade-*` | `finally` 中删除 | 插件配置兼容 |
 
 辅助文件：
 

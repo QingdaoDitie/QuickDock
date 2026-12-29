@@ -18,6 +18,10 @@ const items = [{ target }, { target, icon, iconIndex: 0 }, { target: path.join(b
 )
 const real = process.env.QUICKDOCK_TEST_LINK
 if (real) items.push({ Id: require('node:crypto').randomUUID(), Name: 'Real', Type: 'App', Target: real })
+// A freshly copied EXE path has no Explorer icon-cache entry yet; resource extraction must still work.
+const freshExe = path.join(base, 'fresh-copy.exe')
+fs.copyFileSync(target, freshExe)
+items.push({ Id: require('node:crypto').randomUUID(), Name: 'FreshExe', Type: 'App', Target: freshExe })
 fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
   Version: 1, items, Settings: { tools: [], weather: false, device: false, quota: false, music: false },
 }))
@@ -47,11 +51,18 @@ async function run() {
   assert.ok(!icons[0].toBitmap().equals(icons[1].toBitmap()))
   assert.match(rows[0].status, /ok/)
   assert.match(rows[2].status, /missing/)
+  const freshIndex = items.findIndex((x) => x.Target === freshExe)
+  assert.ok(freshIndex >= 0)
+  assert.match(rows[freshIndex].status, /ok/)
+  assert.ok(!icons[freshIndex].isEmpty())
+  assert.equal(icons[freshIndex].getSize().width, 128)
+  assert.ok(icons[freshIndex].toBitmap().equals(icons[0].toBitmap()), '新复制的 EXE 与原快捷方式必须显示相同的图标')
   if (real) {
-    assert.match(rows[3].status, /ok/)
-    assert.ok(!generic[3] && !icons[3].isEmpty())
+    const realIndex = items.findIndex((x) => x.Name === 'Real')
+    assert.match(rows[realIndex].status, /ok/)
+    assert.ok(!generic[realIndex] && !icons[realIndex].isEmpty())
     const preview = path.join(base, 'shortcut.png')
-    fs.writeFileSync(preview, icons[3].toPNG())
+    fs.writeFileSync(preview, icons[realIndex].toPNG())
     console.log(preview)
   }
 }
