@@ -27,35 +27,25 @@ async function main() {
     }
   })
 
-  const h = launch({
-    argv: ['--preview'],
-    config: {
-      items: [{ Id: 'e1', Type: 'App', Name: '记事本', Target: 'C:\\Windows\\System32\\notepad.exe', Arguments: '', WorkingDirectory: '' }],
-      Settings: {
-        tools: [],
-        weather: false,
-        device: false,
-        music: false,
-        quota: false,
-        showSearch: true,
-        showAdd: true,
-        previewMs: 0,
-      },
-    },
-  })
-  const stop = h.deadline(60000)
+  // Start without config.json or a database to check the real first-run defaults.
+  const h = launch({ argv: ['--preview'] })
+  const stop = h.deadline(120000)
   const widgetSends = (since = 0) => sends.filter((s) => s.channel === 'qd:widgets' && s.t >= since)
   try {
     await h.run(async () => {
       const dock = await h.dock()
       const wcId = dock.webContents.id
+      const prefs = await h.js(dock, 'window.quickDock.snapshot().then(r => r.value.prefs)')
+      for (const id of ['weather', 'music', 'device', 'quota']) assert.equal(prefs[id], false, id)
+      assert.equal(await h.js(dock, "document.querySelectorAll('[data-widget]').length"), 0)
+      assert.equal(prefs.showTools, true)
       await h.js(dock, 'window.__rx = 0; window.quickDock.widgets(() => { window.__rx++ }); true')
 
       // E06: all widgets off → steady state produces no repeated pushes.
       const base = Date.now()
       await wait(6500)
       const idleSends = widgetSends(base)
-      assert.ok(idleSends.length <= 2, '组件全关时 6.5 秒内不重复推送，实际 ' + idleSends.length + ' 次')
+      assert.equal(idleSends.length, 0, '插件全关时 6.5 秒内不重复推送')
       await until(async () => (await h.js(dock, 'window.__rx')) === idleSends.length, '渲染端接收数与发送数一致')
       assert.ok(sends.filter((s) => s.channel === 'qd:widgets' && s.role !== 'dock').length === 0, '组件数据只发给 Dock')
       console.log('PASS E06/E01 组件全关：6.5 秒推送 ' + idleSends.length + ' 次，发送数与渲染端接收数一致且仅发往 Dock')
@@ -106,6 +96,72 @@ async function main() {
       assert.equal(dock.webContents.id, wcId, '重试不重建 Dock 页面')
       assert.equal(dock.isVisible(), true, '重试后 Dock 保持可见')
       console.log('PASS P13 独立重试：设备组件刷新按钮与重试 IPC 生效，未开启组件拒绝，Dock 窗口与页面保持不变')
+
+      // Plugin management UI: move device right, change its own preference and hide the toolbox.
+      await h.js(dock, "window.quickDock.edit('settings')")
+      const pluginEditor = await h.editor()
+      await h.click(pluginEditor, '.tabs button:nth-child(3)')
+      await h.click(pluginEditor, '[data-group=widgets]')
+      await until(() => h.js(pluginEditor, "!!document.querySelector('[data-plugin=device] input[name=device]')"), '插件管理卡片渲染')
+      await h.click(pluginEditor, '[data-set-side=right][data-plugin-kind=device]')
+      await until(() => h.js(pluginEditor, "!!document.querySelector('[data-plugin-zone=right] [data-plugin=device]')"), '设备插件卡片移到右侧')
+      assert.ok(await h.js(pluginEditor, `!!document.querySelector('.preview span + svg[aria-label="设备状态"]')`), '预览跟随草稿移动')
+      assert.equal(await h.js(pluginEditor, "document.querySelector('input[name=device]').checked"), true)
+      assert.equal(await h.js(pluginEditor, "document.querySelector('input[name=deviceGpu]').checked"), true)
+      assert.equal(await h.js(pluginEditor, "document.querySelector('input[name=showTools]').checked"), true)
+      await h.click(pluginEditor, '[data-plugin=device] input[name=deviceGpu]')
+      await h.click(pluginEditor, 'input[name=showTools]')
+      await h.type(pluginEditor, 'input[name=quotaInterval]', '8')
+      await h.js(pluginEditor, `(() => {
+        const provider = document.querySelector('select[name=quotaProvider]')
+        provider.value = 'Claude'
+        provider.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+      await h.click(pluginEditor, 'footer button.primary')
+      await until(() => pluginEditor.isDestroyed(), '插件布局与偏好保存并关闭编辑器')
+
+      const readPrefs = () => h.js(dock, 'window.quickDock.snapshot().then(r => r.value.prefs)')
+      const savedLayout = await readPrefs()
+      assert.equal(savedLayout.device, true)
+      assert.equal(savedLayout.deviceGpu, false)
+      assert.equal(savedLayout.showTools, false)
+      assert.equal(savedLayout.widgetRight, 'device')
+      const diskLayout = h.readProfile().Settings
+      assert.equal(diskLayout.widgetRight, 'device')
+      assert.equal(diskLayout.deviceGpu, false)
+      assert.equal(diskLayout.showTools, false)
+      assert.equal(diskLayout.quotaInterval, 8)
+      assert.equal(diskLayout.quotaProvider, 'Claude')
+      await until(() => h.js(dock, `!!document.querySelector('.plugin-zone[data-side=right] [data-widget=device]')
+        && !document.querySelector('.plugin-zone[data-side=left] [data-widget=device]')
+        && !document.querySelector('header button[title="工具"]')`), 'Dock 设备按钮位于右侧且工具箱按钮隐藏')
+      console.log('PASS 插件管理保存：设备移到右侧、deviceGpu 关闭、工具箱隐藏均落库并应用到 Dock')
+
+      // Reopen the settings page, disable all plugins and keep the right-side assignment.
+      await h.js(dock, "window.quickDock.edit('settings')")
+      const allOffEditor = await h.editor()
+      await h.click(allOffEditor, '.tabs button:nth-child(3)')
+      await h.click(allOffEditor, '[data-group=widgets]')
+      await until(() => h.js(allOffEditor, "!!document.querySelector('[data-plugin-zone=right] [data-plugin=device]')"), '重开后设备插件仍在右侧')
+      assert.equal(await h.js(allOffEditor, "document.querySelector('[data-plugin=device] input[name=device]').checked"), true)
+      await h.click(allOffEditor, '[data-action=disable-all-plugins]')
+      assert.equal(await h.js(allOffEditor, `document.querySelectorAll('.preview svg[aria-label]').length`), 0)
+      await until(() => h.js(allOffEditor, "['weather','device','music','quota'].every((k) => !document.querySelector('[data-plugin=' + k + '] input[name=' + k + ']').checked)"), '全部关闭后四个插件开关均关闭')
+      await h.click(allOffEditor, 'footer button.primary')
+      await until(() => allOffEditor.isDestroyed(), '全部关闭保存并关闭编辑器')
+
+      const allOff = await readPrefs()
+      for (const id of ['weather', 'device', 'music', 'quota']) assert.equal(allOff[id], false, id)
+      assert.equal(allOff.widgetRight, 'device')
+      assert.equal(allOff.deviceGpu, false)
+      assert.equal(allOff.showTools, false)
+      await until(() => h.js(dock, "document.querySelectorAll('header [data-widget]').length === 0 && !document.querySelector('header button[title=\"工具\"]')"), 'Dock 无插件且工具箱保持隐藏')
+      assert.equal(h.readProfile().Settings.widgetRight, 'device')
+      const tools = trayItems.find((i) => i.label === '展开工具栏')
+      assert.ok(tools)
+      tools.click()
+      await until(() => h.js(dock, "!!document.querySelector('section.tools')"), '隐藏工具箱按钮后可从托盘打开工具面板')
+      console.log('PASS 插件管理全部关闭：重开位置保留，保存后四插件全关且右侧归属保留')
     })
     await h.finish()
   } catch (error) {

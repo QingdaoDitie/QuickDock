@@ -26,6 +26,7 @@ const TESTS = [
   'tests/editor-tools.cjs',
   'tests/toast-recycle.cjs',
   'tests/widgets-channel.cjs',
+  'tests/plugin-layout.cjs',
   'tests/shortcut-conflicts.cjs',
 ]
 const PROBE = 'tests/helpers/desktop-probe.cjs'

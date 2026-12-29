@@ -5,17 +5,6 @@ import {
   Settings,
   Search,
   Wrench,
-  Sun,
-  CloudSun,
-  CloudRain,
-  Snowflake,
-  CloudLightning,
-  Cloud,
-  Music,
-  AudioLines,
-  ChartPie,
-  Wind,
-  CloudFog,
   FolderOpen,
   Copy,
   Pencil,
@@ -23,12 +12,15 @@ import {
   X,
   RefreshCw,
 } from '@lucide/vue'
-import NowPlaying from './NowPlaying.vue'
-import Quota from './Quota.vue'
 import type { Snapshot, WidgetData, WidgetKind } from '../../../shared/contracts'
 import { initial, displayName, MAX_ITEMS } from '../../../shared/model'
+import { pluginKinds, pluginRegistry } from '../../../shared/plugins'
+import type { PluginSide } from '../../../shared/plugins'
+import { defaults } from '../../../shared/prefs'
 import { themeVars } from '../theme'
-import { defaults, widgetOrder } from '../../../shared/prefs'
+import { dockPluginUI } from './registry'
+import { autoCompact, enabledOnSide, planPluginMove } from './layout'
+
 const api = window.quickDock
 const shown = ref(false),
   state = ref<Snapshot>({ revision: 0, items: [], checks: {} }),
@@ -36,31 +28,20 @@ const shown = ref(false),
   data = ref<WidgetData>({})
 const p = computed(() => state.value.prefs ?? defaults)
 const tools = computed(() => p.value.tools.filter((t) => t.enabled))
-const weather = computed(() =>
-  data.value.weather?.source === p.value.weatherSource ? data.value.weather : undefined,
-)
-const media = computed(() => data.value.media)
-const short = computed(
-  () => data.value.limits?.find((l) => l.provider === 'Codex') ?? data.value.limits?.[0],
-)
-const meters = computed(
-  () =>
-    [
-      ['CPU', data.value.cpu],
-      ['内存', data.value.mem],
-      ['GPU', data.value.gpu],
-    ] as const,
-)
+const leftKinds = computed(() => enabledOnSide(p.value, 'left'))
+const rightKinds = computed(() => enabledOnSide(p.value, 'right'))
+const isWidgetKind = (value: string): value is WidgetKind =>
+  (pluginKinds as readonly string[]).includes(value)
+const windowWidth = ref(window.innerWidth)
+const compact = computed(() => autoCompact(p.value, state.value.items.length, windowWidth.value))
 // P45: the OS preference only applies while the saved theme follows the system.
 const scheme = matchMedia('(prefers-color-scheme: dark)')
 const systemDark = ref(scheme.matches)
 const onScheme = (event: MediaQueryListEvent) => (systemDark.value = event.matches)
+const onResize = () => (windowWidth.value = window.innerWidth)
 scheme.addEventListener('change', onScheme)
-onUnmounted(() => scheme.removeEventListener('change', onScheme))
+window.addEventListener('resize', onResize)
 const dark = computed(() => (p.value.followSystem ? systemDark.value : p.value.dark))
-// P53: widgets render left to right in the saved order; disabled ones are simply absent.
-const order = computed(() => widgetOrder(p.value.widgetOrder).split(',') as WidgetKind[])
-const kindLabel: Record<WidgetKind, string> = { weather: '天气', device: '设备状态', music: '系统媒体', quota: 'AI 额度' }
 const box = ref<HTMLElement>(),
   notice = ref(''),
   busy = ref(new Set<string>())
@@ -98,6 +79,9 @@ let token = -1,
   drag = '',
   toolDrag = '',
   timer = 0
+const receiving = ref(false)
+const pluginDrag = ref<WidgetKind | ''>('')
+const dropSide = ref<PluginSide | ''>('')
 const off = [
   api.onMotion((m) => {
     if (m.token <= token) return
@@ -107,6 +91,7 @@ const off = [
     if (!m.visible) {
       panel.value = ''
       menu.value = null
+      resetPluginDrag()
     }
   }),
   api.onSnapshot((s) => {
@@ -115,7 +100,10 @@ const off = [
       state.value = s
     }
   }),
-  api.onTools(() => (panel.value = 'tools')),
+  // Tray "显示工具" opens the panel even when the header toolbox button is hidden.
+  api.onTools(() => {
+    panel.value = 'tools'
+  }),
   api.widgets((d) => (data.value = d)),
 ]
 api.ready()
@@ -133,7 +121,7 @@ function notify(text: string) {
 // P13: one component refreshes in place, without rebuilding the Dock.
 async function retry(kind: WidgetKind) {
   const r = await api.widgetRetry(kind)
-  if (!r.ok && r.code !== 'DENIED') notify(kindLabel[kind] + '：' + r.message)
+  if (!r.ok && r.code !== 'DENIED') notify(pluginRegistry[kind].label + '：' + r.message)
 }
 let shrink = 0
 const contentHeight = () => {
@@ -156,10 +144,18 @@ watch([panel, notice, tools, menu], async () => {
   if (h > base.value && (panel.value || notice.value || menu.value)) void api.panel(h)
   else shrink = window.setTimeout(() => api.panel(base.value), p.value.collapseMs)
 })
+watch(
+  () => p.value.showTools,
+  (show) => {
+    if (show === false && panel.value === 'tools') panel.value = ''
+  },
+)
 onUnmounted(() => {
   off.forEach((f) => f())
   clearTimeout(shrink)
   clearTimeout(timer)
+  scheme.removeEventListener('change', onScheme)
+  window.removeEventListener('resize', onResize)
 })
 async function run(id: string, tool = false) {
   if (busy.value.has(id)) return
@@ -176,17 +172,84 @@ async function toolDrop(to: string) {
   const result = await api.reorderTools({ from: toolDrag, to, revision: state.value.revision })
   if (!result.ok) notify(result.message)
 }
-function condition(code: number) {
-  if (code < 0) return ['未知', Cloud] as const
-  if (code === 0) return ['晴', Sun] as const
-  if (code <= 2) return ['多云', CloudSun] as const
-  if (code === 3) return ['阴', Cloud] as const
-  if (code === 45 || code === 48) return ['雾', CloudFog] as const
-  if (code >= 95) return ['雷雨', CloudLightning] as const
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return ['雪', Snowflake] as const
-  return ['雨', CloudRain] as const
+
+function resetPluginDrag() {
+  pluginDrag.value = ''
+  dropSide.value = ''
 }
-const receiving = ref(false)
+function pluginDragStart(e: DragEvent, kind: WidgetKind) {
+  if (p.value.lockLayout) {
+    e.preventDefault()
+    return
+  }
+  pluginDrag.value = kind
+  dropSide.value = ''
+  drag = ''
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('application/x-quickdock-plugin', kind)
+    e.dataTransfer.setData('text/plain', kind)
+  }
+}
+// Only intercept plugin drags; OS file drags and tile drags keep their existing handlers.
+function zoneDragOver(e: DragEvent, side: PluginSide) {
+  if (!pluginDrag.value || p.value.lockLayout) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  dropSide.value = side
+}
+// Compute the target item before which the dragged plugin should land from actual midpoints.
+function insertionBefore(zone: HTMLElement, clientX: number): WidgetKind | undefined {
+  const buttons = Array.from(zone.querySelectorAll<HTMLElement>('[data-widget]')).filter(
+    (el) => el.dataset.widget !== pluginDrag.value,
+  )
+  for (const el of buttons) {
+    const rect = el.getBoundingClientRect()
+    if (clientX < rect.left + rect.width / 2) {
+      const kind = el.dataset.widget
+      if (kind && isWidgetKind(kind)) return kind
+    }
+  }
+  return undefined
+}
+let savingLayout = false
+async function onPluginDrop(e: DragEvent, side: PluginSide) {
+  const id = pluginDrag.value
+  if (!id) return
+  e.preventDefault()
+  e.stopPropagation()
+  const zone = e.currentTarget as HTMLElement
+  const before = insertionBefore(zone, e.clientX)
+  resetPluginDrag()
+  if (p.value.lockLayout) return
+  const input = planPluginMove(p.value, id, side, before)
+  if (!input) return
+  if (savingLayout) return notify('正在保存插件位置，请稍候')
+  savingLayout = true
+  try {
+    const r = await api.savePluginLayout({ revision: state.value.revision, ...input })
+    if (r.ok) {
+      if (r.value.revision >= state.value.revision) {
+        pushed = true
+        state.value = r.value
+      }
+    } else {
+      if (r.code === 'CONFLICT') {
+        const latest = await api.snapshot()
+        if (latest.ok && latest.value.revision >= state.value.revision) {
+          pushed = true
+          state.value = latest.value
+        }
+      }
+      notify(r.message)
+    }
+  } catch (err) {
+    notify(err instanceof Error ? err.message : String(err))
+  } finally {
+    savingLayout = false
+  }
+}
 function dragOver(e: DragEvent) {
   if (!e.dataTransfer?.types.includes('Files')) return
   e.dataTransfer.dropEffect = 'copy'
@@ -194,6 +257,7 @@ function dragOver(e: DragEvent) {
 }
 async function drop(e: DragEvent, id = '') {
   receiving.value = false
+  if (pluginDrag.value) return
   const rows = state.value.items.slice()
   if (e.dataTransfer?.files.length) {
     const result = await api.drop(Array.from(e.dataTransfer.files))
@@ -214,7 +278,7 @@ async function drop(e: DragEvent, id = '') {
 <template>
   <main
     ref="box"
-    :class="{ shown, zoom: p.hover, strong: p.hoverStrength === 'strong', labels: p.alwaysShowLabels, large: p.largeTargets, compact: p.compactWidgets }"
+    :class="{ shown, zoom: p.hover, strong: p.hoverStrength === 'strong', labels: p.alwaysShowLabels, large: p.largeTargets, compact }"
     :style="{
       '--alpha': p.opacity,
       ...themeVars({ ...p, dark }),
@@ -232,62 +296,30 @@ async function drop(e: DragEvent, id = '') {
     @drop.prevent="drop"
     @pointerdown="menu = null"
   >
-    <header class="surface" :class="{ receiving }">
-      <template v-for="kind in order" :key="kind">
-        <button
-          v-if="kind === 'weather' && p.weather"
-          :title="p.compactWidgets && weather ? weather.temp + '° ' + (weather.rainState || condition(weather.code)[0]) + (weather.alerts?.length ? ' · 气象预警 ' + weather.alerts.length : '') : '天气预报'"
-          class="widget"
+    <header class="surface" :class="{ receiving, 'dragging-plugin': !!pluginDrag }">
+      <div
+        class="plugin-zone left"
+        data-side="left"
+        :class="{ 'is-empty': !leftKinds.length, over: !!pluginDrag && dropSide === 'left' }"
+        @dragover="zoneDragOver($event, 'left')"
+        @dragleave="dropSide === 'left' && !$event.relatedTarget && (dropSide = '')"
+        @drop="onPluginDrop($event, 'left')"
+      >
+        <component
+          :is="dockPluginUI[kind].button"
+          v-for="kind in leftKinds"
+          :key="kind"
           :data-widget="kind"
-          :class="{ active: panel === 'weather' }"
-          @click="toggle('weather')"
-        >
-          <component :is="weather ? condition(weather.code)[1] : Cloud" class="sun" />
-          <span class="value"
-            >{{ weather ? weather.temp + '° ' + (weather.rainState || condition(weather.code)[0]) : '天气'
-            }}<small :class="{ warning: weather?.alerts?.length }">{{
-              weather?.alerts?.length
-                ? (weather.stale ? '缓存预警' : '气象预警') + ' · ' + weather.alerts.length
-                : p.city.split(' · ')[0]
-            }}</small></span
-          >
-        </button>
-        <button
-          v-if="kind === 'device' && p.device"
-          class="widget"
-          title="设备状态"
-          :data-widget="kind"
-          @click="toggle('device')"
-          :class="{ active: panel === 'device' }"
-        >
-          <span class="value"
-            >CPU {{ data.cpu ?? '–' }}%<small>内存 {{ data.mem ?? '–' }}%</small></span
-          >
-        </button>
-        <button
-          v-if="kind === 'music' && p.music"
-          class="utility player-toggle"
-          aria-label="音乐"
-          :title="media?.title || '系统媒体'"
-          :data-widget="kind"
-          @click="toggle('music')"
-          :class="{ active: panel === 'music' || media?.playing }"
-        >
-          <AudioLines v-if="media?.playing" :stroke-width="3" /><Music v-else fill="currentColor" />
-        </button>
-        <button
-          v-if="kind === 'quota' && p.quota"
-          title="AI 剩余额度"
-          class="widget"
-          :data-widget="kind"
-          @click="toggle('quota')"
-          :class="{ active: panel === 'quota' }"
-        >
-          <ChartPie class="mint" /><span class="value"
-            >{{ short ? short.left + '%' : '额度' }}<small>{{ short?.period || 'AI' }}</small></span
-          >
-        </button>
-      </template>
+          :draggable="!p.lockLayout"
+          :prefs="p"
+          :data="data"
+          :active="panel === kind"
+          :compact="compact"
+          @toggle="toggle(kind)"
+          @dragstart.stop="pluginDragStart($event, kind)"
+          @dragend="resetPluginDrag"
+        />
+      </div>
       <div
         class="strip"
         @wheel.prevent="($event.currentTarget as HTMLElement).scrollLeft += $event.deltaY"
@@ -323,7 +355,31 @@ async function drop(e: DragEvent, id = '') {
           <i v-if="state.checks[item.id]" class="status" :class="state.checks[item.id].state" />
         </button>
       </div>
+      <div
+        class="plugin-zone right"
+        data-side="right"
+        :class="{ 'is-empty': !rightKinds.length, over: !!pluginDrag && dropSide === 'right' }"
+        @dragover="zoneDragOver($event, 'right')"
+        @dragleave="dropSide === 'right' && !$event.relatedTarget && (dropSide = '')"
+        @drop="onPluginDrop($event, 'right')"
+      >
+        <component
+          :is="dockPluginUI[kind].button"
+          v-for="kind in rightKinds"
+          :key="kind"
+          :data-widget="kind"
+          :draggable="!p.lockLayout"
+          :prefs="p"
+          :data="data"
+          :active="panel === kind"
+          :compact="compact"
+          @toggle="toggle(kind)"
+          @dragstart.stop="pluginDragStart($event, kind)"
+          @dragend="resetPluginDrag"
+        />
+      </div>
       <button
+        v-if="p.showTools !== false"
         title="工具"
         class="utility"
         aria-label="工具"
@@ -341,7 +397,7 @@ async function drop(e: DragEvent, id = '') {
     <Transition name="pop">
       <section v-if="panel" :key="panel" class="surface" :class="panel">
         <button
-          v-if="panel !== 'tools'"
+          v-if="isWidgetKind(panel)"
           type="button"
           class="refresh"
           title="刷新此组件"
@@ -371,63 +427,12 @@ async function drop(e: DragEvent, id = '') {
           </button>
           <button v-if="!tools.length" @click="api.edit('manage')">到管理窗口的工具页添加程序</button>
         </template>
-        <template v-else-if="panel === 'weather'">
-          <template v-if="weather">
-            <div class="summary">
-              <b
-                >{{ p.city }} · {{ weather.temp }}°
-                {{ weather.rainState || condition(weather.code)[0] }}</b
-              ><span>湿度 {{ weather.humidity }}%　<Wind :size="14" /> {{ weather.wind }} km/h</span>
-            </div>
-            <details class="alert" v-for="a in weather.alerts" :key="a.id">
-              <summary>
-                {{ a.title }} · {{ a.time.slice(5, 16).replace('T', ' ') }} 发布{{
-                  weather.stale ? '（缓存）' : ''
-                }}
-              </summary>
-              <p>{{ a.detail }}</p>
-            </details>
-            <div class="days">
-              <div v-for="(day, i) in weather.days" :key="day.date">
-                <small>{{ i ? day.date : '今天' }}</small><component
-                  :is="condition(day.code)[1]"
-                  :size="22"
-                  class="sun"
-                /><span>{{ day.min }}° / {{ day.max }}°</span
-                ><small>{{ day.rain == null ? '—' : day.rain + '% 降水' }}</small>
-              </div>
-            </div>
-            <div class="summary">
-              <small v-if="weather.hours.length">未来 12 小时降水概率</small
-              ><small v-else>{{ weather.precipitation || '未来七天预报' }}</small>
-              <div v-if="weather.hours.length" class="rain">
-                <i
-                  v-for="(v, i) in weather.hours"
-                  :key="i"
-                  :title="
-                    ((Number(weather.time.slice(11, 13)) + i + (weather.time.endsWith(':00') ? 0 : 1)) %
-                      24) +
-                    ' 时 · 降水概率 ' +
-                    v +
-                    '%'
-                  "
-                  :style="{ height: Math.max(v, 8) + '%' }"
-                ></i>
-              </div>
-              <small
-                >{{ weather.source === 'xiaomi' ? '小米天气' : 'Open-Meteo' }} ·
-                {{ weather.time.slice(11) }}{{ weather.stale ? ' 缓存' : '' }}</small
-              >
-            </div> </template
-          ><span v-else class="unavailable">{{ data.weatherError || '正在获取预报…' }}</span></template
-        >
-        <Quota v-else-if="panel === 'quota'" :limits="data.limits" />
-        <template v-else-if="panel === 'device'"
-          ><div v-for="[key, value] in meters" :key="key" class="meter">
-            {{ key }}　{{ value == null ? '采集中' : value + '%'
-            }}<progress :value="value ?? 0" max="100" /></div
-        ></template>
-        <NowPlaying v-else-if="panel === 'music'" :media="media" />
+        <component
+          :is="dockPluginUI[panel].panel"
+          v-else-if="isWidgetKind(panel)"
+          :prefs="p"
+          :data="data"
+        />
       </section>
     </Transition>
     <div v-if="notice" class="notice surface">{{ notice }}</div>
@@ -447,7 +452,7 @@ async function drop(e: DragEvent, id = '') {
         type="button"
         role="menuitem"
         :data-action="action"
-        :disabled="action === 'folder' && menuItem.type === 'Url' || (action === 'folder' && !hasLocalPath(menuItem.target))"
+        :disabled="(action === 'folder' && menuItem.type === 'Url') || (action === 'folder' && !hasLocalPath(menuItem.target))"
         @click="tileAction(action)"
       >
         <component :is="icon" />{{ label }}
@@ -475,10 +480,7 @@ main {
   box-shadow: 0 4px 12px #0002;
 }
 header,
-.strip,
-.tools,
-.device,
-.summary {
+.strip {
   display: flex;
   align-items: center;
 }
@@ -492,42 +494,39 @@ header {
   overflow: auto;
   scrollbar-width: none;
 }
-button {
+header > button {
   height: 40px;
   flex: none;
   padding: 0 9px;
   border-radius: 10px;
 }
-button:hover:not(:disabled),
-button.active {
+header > button:hover:not(:disabled),
+header > button.active {
   background: var(--hover);
 }
-.active,
-.mint {
-  color: var(--primary);
+.plugin-zone {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  min-height: 44px;
+  border-radius: 10px;
+  transition:
+    background 0.15s,
+    outline-color 0.15s;
 }
-.sun {
-  color: var(--tertiary);
+.plugin-zone.is-empty {
+  min-width: 4px;
 }
-.widget {
-  font-size: 12px;
-  line-height: 1.45;
-  font-weight: 600;
-  text-align: left;
+.dragging-plugin .plugin-zone.is-empty {
+  min-width: 28px;
+  outline: 1px dashed var(--outlineVariant);
+  outline-offset: -1px;
 }
-.widget svg {
-  width: 21px;
-  height: 21px;
-}
-small {
-  display: block;
-  color: var(--onSurfaceVariant);
-  font-size: 11px;
-  font-weight: 400;
-  max-width: 120px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
+.plugin-zone.over {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  outline: 1px dashed var(--primary);
+  outline-offset: -1px;
 }
 .receiving {
   outline: 2px solid var(--primary);
@@ -552,11 +551,16 @@ small {
 .tile {
   width: calc(var(--size) + 10px);
   height: calc(var(--size) + 10px);
+  flex: none;
   padding: 4px;
   position: relative;
   transition: transform 0.18s;
   background: var(--hover);
   font-weight: 600;
+  border-radius: 10px;
+}
+.tile:hover:not(:disabled) {
+  background: var(--hover);
 }
 .tile img {
   width: var(--size);
@@ -595,13 +599,6 @@ small {
 .large .tile {
   padding: 8px;
 }
-.compact .widget small,
-.compact .widget[data-widget='weather'] .value {
-  display: none;
-}
-.compact .widget[data-widget='weather'] {
-  padding: 0 7px;
-}
 .menu {
   position: absolute;
   z-index: 5;
@@ -628,14 +625,21 @@ small {
   padding: 0 10px;
   font-size: 13px;
   font-weight: 400;
+  border-radius: 8px;
 }
 .menu button svg {
   width: 15px;
   height: 15px;
 }
 .menu small {
+  display: block;
   padding: 4px 10px 2px;
   max-width: none;
+  color: var(--onSurfaceVariant);
+  font-size: 11px;
+}
+section {
+  position: relative;
 }
 section .refresh {
   position: absolute;
@@ -644,17 +648,15 @@ section .refresh {
   width: 28px;
   height: 28px;
   padding: 0;
+  border-radius: 8px;
   opacity: 0.7;
+}
+section .refresh:hover {
+  background: var(--hover);
 }
 section .refresh svg {
   width: 14px;
   height: 14px;
-}
-section {
-  position: relative;
-}
-.unavailable {
-  padding-right: 30px;
 }
 .status {
   position: absolute;
@@ -671,7 +673,9 @@ section,
   font-size: 13px;
   scrollbar-width: thin;
 }
-.tools {
+section.tools {
+  display: flex;
+  align-items: center;
   --size: var(--tool);
   width: fit-content;
   max-width: 98%;
@@ -680,10 +684,9 @@ section,
   flex-wrap: wrap;
   justify-content: center;
 }
-.summary,
-.device {
-  justify-content: space-between;
-  gap: 16px;
+section.tools > button {
+  flex: none;
+  border-radius: 10px;
 }
 .device,
 .quota {
@@ -709,66 +712,6 @@ section.surface {
 .utility.active {
   background: var(--primaryContainer);
   color: var(--onPrimaryContainer);
-}
-.player-toggle svg {
-  width: 22px;
-  height: 22px;
-}
-.summary small {
-  max-width: none;
-}
-.warning,
-.alert summary {
-  color: var(--error);
-  font-weight: 600;
-}
-.alert {
-  font-size: 12px;
-  background: var(--hover);
-  padding: 8px 12px;
-  margin-top: 10px;
-  border-radius: 10px;
-}
-.alert summary {
-  cursor: pointer;
-}
-.alert p {
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-  margin: 6px 0 0;
-}
-.days {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  margin: 15px 0;
-}
-.days div {
-  display: grid;
-  justify-items: center;
-  gap: 5px;
-  font-size: 12px;
-}
-.rain {
-  display: flex;
-  align-items: flex-end;
-  height: 22px;
-  gap: 3px;
-  flex: 1;
-}
-.rain i {
-  background: var(--tertiary);
-  flex: 1;
-  border-radius: 4px;
-}
-.meter {
-  flex: 1;
-}
-progress {
-  display: block;
-  width: 100%;
-  accent-color: var(--primary);
-  height: 10px;
-  margin: 6px 0;
 }
 .pop-enter-active {
   transition:

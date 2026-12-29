@@ -12,13 +12,15 @@ export class MediaBridge {
   private idle?: NodeJS.Timeout
   private queue = Promise.resolve()
   private pending?: (r: Response) => void
+  private generation = 0
+  constructor(private spawnProcess: typeof spawn = spawn) {}
   private start() {
     const exe = join(
-      app.isPackaged ? process.resourcesPath : join(__dirname, '..'),
+      app?.isPackaged ? process.resourcesPath : join(__dirname, '..'),
       'native',
       'DockMedia.exe',
     )
-    const child = spawn(exe, [], { windowsHide: true })
+    const child = this.spawnProcess(exe, [], { windowsHide: true }) as ChildProcessWithoutNullStreams
     this.child = child
     const lost = () => {
       if (this.child === child) this.close()
@@ -30,7 +32,8 @@ export class MediaBridge {
     createInterface({ input: child.stdout }).on('line', (line) => {
       if (this.child !== child) return
       try {
-        this.pending?.(JSON.parse(line))
+        const pending = this.pending
+        if (pending) pending(JSON.parse(line))
       } catch {
         lost()
       }
@@ -38,25 +41,43 @@ export class MediaBridge {
     return child
   }
   close() {
+    this.generation++
     clearTimeout(this.idle)
-    this.child?.kill()
+    this.idle = undefined
+    const child = this.child
     this.child = undefined
     this.pending?.({ connected: false, error: true })
+    this.pending = undefined
+    child?.kill()
   }
   run(action: string) {
+    const generation = this.generation
     const task = this.queue.then(
       () =>
         new Promise<Response>((resolve) => {
+          if (generation !== this.generation) {
+            resolve({ connected: false, error: true })
+            return
+          }
           clearTimeout(this.idle)
           const child = this.child ?? this.start()
-          const timeout = setTimeout(() => this.close(), 4500)
-          this.pending = (result) => {
+          const finish = (result: Response) => {
+            if (this.pending !== finish) return
             clearTimeout(timeout)
             this.pending = undefined
-            this.idle = setTimeout(() => this.close(), 18000)
+            if (generation === this.generation && this.child === child)
+              this.idle = setTimeout(() => this.close(), 18000)
             resolve(result)
           }
-          child.stdin.write(action + '\n')
+          const timeout = setTimeout(() => {
+            if (this.pending === finish) this.close()
+          }, 4500)
+          this.pending = finish
+          try {
+            child.stdin.write(action + '\n')
+          } catch {
+            finish({ connected: false, error: true })
+          }
         }),
     )
     this.queue = task.then(

@@ -1,34 +1,17 @@
 import { powerMonitor, screen } from 'electron'
 import { defaults } from '../../shared/prefs'
+import { dockWindowSize } from '../../shared/dockLayout'
 import { Machine } from './machine'
 import { readInputFactory, dragButtonFactory } from '../platform/windows'
 
 export const layout = { prefs: defaults, count: 0, height: 64, display: 0 }
+export { dockWindowSize }
+
 export function bounds() {
   const area = (
     screen.getAllDisplays().find((d) => d.id === layout.display) ?? screen.getPrimaryDisplay()
   ).workArea
-  const p = layout.prefs
-  // Compact widgets and a larger hit area change the width the renderer will ask for.
-  const compact = +p.compactWidgets
-  const extras =
-    +p.weather * (compact ? 50 : 100) +
-    +p.device * (compact ? 64 : 100) +
-    +p.music * 46 +
-    +p.quota * (compact ? 64 : 88)
-  const actions = 130 + (Number(p.showSearch) + Number(p.showAdd)) * 37
-  const width = Math.min(
-    area.width,
-    Math.max(
-      490,
-      Math.min(
-        1100,
-        Math.max(1, layout.count) * (p.size + p.gap + 12 + (p.largeTargets ? 8 : 0)) +
-          extras +
-          actions,
-      ),
-    ),
-  )
+  const width = dockWindowSize(layout.prefs, layout.count, area.width).width
   return {
     x: area.x + Math.floor((area.width - width) / 2),
     y: area.y,

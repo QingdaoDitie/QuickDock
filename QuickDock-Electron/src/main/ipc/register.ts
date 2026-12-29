@@ -6,6 +6,7 @@ import { installingUpdate, update } from '../updates'
 import { previousDraft } from '../config/previous'
 import { exclusionMatcher, splitRules } from '../../shared/draftTools'
 import { toolKey } from '../../shared/prefs'
+import { normalizeWidgetRight, pluginKinds, pluginOrder } from '../../shared/plugins'
 import { layout } from '../dock/controller'
 import { encode, decode } from '../config/codec'
 import { scan, dropped, loadIcon, toolItem } from '../config/imported'
@@ -18,7 +19,7 @@ import type { Windows, Role } from '../windows/factory'
 import type { ConfigStore } from '../config/store'
 import type { Diagnostics } from '../diagnostics'
 import type { Shortcuts } from '../shortcuts'
-import type { DraftState, DraftToken, EditorMode, EditorRequest, Snapshot, TileAction } from '../../shared/contracts'
+import type { DraftState, DraftToken, EditorMode, EditorRequest, Prefs, Snapshot, TileAction } from '../../shared/contracts'
 import { normalizeItem, ok, fail, errorText, validId, displayName } from '../../shared/model'
 import { acceleratorProblem, formatAccelerator, normalizeAccelerator } from '../../shared/shortcuts'
 import { check, launch, expandEnv } from '../launch/launch'
@@ -165,9 +166,9 @@ export function registerIpc(
     if (!result.ok) w.toast(result.message)
     return result
   })
-  handle('widgetRetry', ['dock'], async (kind) => {
-    if (kind !== 'weather' && kind !== 'device' && kind !== 'music' && kind !== 'quota')
-      return fail('INVALID', '组件无效')
+  handle('widgetRetry', ['dock'], async (input) => {
+    const kind = pluginKinds.find((id) => id === input)
+    if (!kind) return fail('INVALID', '插件无效')
     const result = await dashboard.retry(kind)
     diagnostics.record('widget', 'widget.retry', {
       role: 'dock',
@@ -526,6 +527,27 @@ export function registerIpc(
     } else w.edit('manage', { select: item.id, action: action === 'icon' ? 'icon' : undefined })
     return ok(null)
   })
+  handle('savePluginLayout', ['dock'], async (data) => {
+    if (installingUpdate()) return fail('CONFLICT', '正在安装更新，无法保存')
+    const input = data as Partial<Pick<Prefs, 'widgetOrder' | 'widgetRight'>> & { revision?: number }
+    if (!Number.isSafeInteger(input?.revision)) return fail('INVALID', '缺少布局版本')
+    const { revision, widgetOrder: order, widgetRight: right } = input
+    if (saving || revision !== snapshot.revision) return fail('CONFLICT', '布局已改变，请重试')
+    if (w.editor()) return fail('CONFLICT', '请在插件管理中调整位置，或先关闭编辑窗口')
+    if (snapshot.prefs!.lockLayout) return fail('DENIED', '布局已锁定')
+    if (
+      typeof order !== 'string' ||
+      order.length > 2048 ||
+      pluginOrder(order) !== order ||
+      typeof right !== 'string' ||
+      right.length > order.length ||
+      normalizeWidgetRight(right, order) !== right
+    )
+      return fail('INVALID', '插件布局无效')
+    if (order === snapshot.prefs!.widgetOrder && right === snapshot.prefs!.widgetRight) return ok(snapshot)
+    // A Dock drag may update only the two layout fields of the current saved preferences.
+    return saveOrder(revision, { ...snapshot.prefs!, widgetOrder: order, widgetRight: right })
+  })
   handle('reorderTools', ['dock'], async (data) => {
     if (installingUpdate()) return fail('CONFLICT', '正在安装更新，无法保存')
     const { from, to, revision } = data as { from: string; to: string; revision: number }
@@ -535,25 +557,26 @@ export function registerIpc(
     const b = prefs.tools.findIndex((t) => t.enabled && t.id === to)
     if (a < 0 || b < 0) return fail('NOT_FOUND', '未找到工具')
     prefs.tools.splice(b, 0, prefs.tools.splice(a, 1)[0])
+    const result = await saveOrder(revision, prefs)
+    return result.ok ? ok(null) : result
+  })
+  // Reordering doesn't change enabled plugins, shortcuts, icons or the window size.
+  function saveOrder(revision: number, prefs: Prefs) {
     return withWrite(async () => {
       const result = await store.save({ revision, items: snapshot.items, prefs })
       if (!result.ok) {
         diagnostics.record('save', 'save.failed', { role: 'dock', detail: { code: result.code } })
         return result
       }
-      snapshot = {
-        ...result.value,
-        icons: snapshot.icons,
-        defaultIcon: snapshot.defaultIcon,
-        checks: snapshot.checks,
-        autoStart: snapshot.autoStart,
-      }
-      layout.prefs = prefs
+      // Keep the same snapshot so in-flight icon loads and entry checks can finish.
+      snapshot.revision = result.value.revision
+      snapshot.prefs = result.value.prefs
+      layout.prefs = snapshot.prefs!
       publish()
       diagnostics.record('save', 'save.done', { role: 'dock' })
-      return ok(null)
+      return ok(snapshot)
     })
-  })
+  }
   let saving = false
   // Every write that must hold the editor open goes through here, so close and quit
   // guards see the same state no matter which handler started the write.

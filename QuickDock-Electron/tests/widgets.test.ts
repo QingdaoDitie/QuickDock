@@ -21,12 +21,13 @@ const weather: Forecast = {
 }
 const settle = () => new Promise<void>((r) => setImmediate(() => setImmediate(r)))
 
-// A fully fake environment: the timer is driven by the test, nothing touches the machine.
+// A fully fake environment: timers are driven by the test, nothing touches the machine.
 function harness(extra: Partial<WidgetDeps> = {}) {
   const sent: WidgetData[] = [],
     notices: string[] = [],
     bridgeCalls: string[] = []
-  const timer = { fire: undefined as (() => void) | undefined }
+  const timers = new Map<number, { fn: () => void; ms: number }>()
+  let nextHandle = 1
   let cpu = { idle: 0, total: 0 },
     mem = 40,
     clock = 1_000_000
@@ -47,17 +48,20 @@ function harness(extra: Partial<WidgetDeps> = {}) {
     memory: () => mem,
     musicFolder: 'X:\\Lyrics',
     now: () => clock,
-    setTimer: (fn) => {
-      timer.fire = fn
-      return 1
+    setTimer: (fn, ms) => {
+      const id = nextHandle++
+      timers.set(id, { fn, ms })
+      return id
     },
-    clearTimer: () => {},
+    clearTimer: (handle) => {
+      timers.delete(handle as number)
+    },
     ...extra,
   }
   const w = widgets((d) => sent.push(structuredClone(d)), (m) => notices.push(m), deps)
   const prefs = (p: Partial<Prefs>): Prefs => ({ ...defaults, device: false, weather: false, music: false, quota: false, rainChanges: false, weatherAlerts: false, ...p })
   return {
-    w, sent, notices, bridgeCalls, prefs, responses,
+    w, sent, notices, bridgeCalls, prefs, responses, timers,
     set(num: { cpu?: { idle: number; total: number }; mem?: number; clock?: number }) {
       if (num.cpu) cpu = num.cpu
       if (num.mem !== undefined) mem = num.mem
@@ -65,7 +69,10 @@ function harness(extra: Partial<WidgetDeps> = {}) {
     },
     async tick(times = 1) {
       for (let i = 0; i < times; i++) {
-        timer.fire!()
+        for (const [id, timer] of [...timers]) {
+          timers.delete(id)
+          timer.fn()
+        }
         await settle()
       }
     },
@@ -90,13 +97,12 @@ test('数值不变不重发，变化时恰好发一次并带新值；重新显�
   h.w.configure(h.prefs({ device: true }))
   h.set({ cpu: idle(1) })
   h.w.visible(true)
-  await h.tick(6)
-  // The show publishes CPU/mem, then the first GPU value; identical samples add nothing more.
-  assert.equal(h.sent.length, 2)
-  assert.deepEqual(h.sent[0], { cpu: 10, mem: 40 })
-  assert.deepEqual(h.sent[1], { cpu: 10, mem: 40, gpu: 7 })
+  await settle()
+  // The first sample establishes a lazy CPU baseline; the next delta produces CPU usage.
+  assert.deepEqual(h.sent[0], { mem: 40 })
+  assert.deepEqual(h.sent.at(-1), { mem: 40, gpu: 7 })
   h.set({ cpu: idle(2), mem: 61 })
-  await h.tick(1)
+  await h.tick(6)
   assert.equal(h.sent.length, 3)
   assert.deepEqual(h.sent[2], { cpu: 10, mem: 61, gpu: 7 })
   h.w.visible(false)

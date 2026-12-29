@@ -36,7 +36,7 @@ import { computed, ref, onUnmounted } from 'vue'
 const group = ref('appearance')
 const groups = {
   appearance: ['外观', Palette],
-  widgets: ['Dock 栏入口', PanelsTopLeft],
+  widgets: ['插件管理', PanelsTopLeft],
   weather: ['天气', CloudSun],
   motion: ['唤出与动画', MousePointer2],
   system: ['系统与备份', HardDrive],
@@ -161,6 +161,14 @@ const prefNames: Record<string, string> = {
   music: '系统媒体',
   device: '设备状态',
   quota: 'AI 额度',
+  showTools: '工具箱按钮',
+  showSearch: '快速搜索按钮',
+  showAdd: '添加入口按钮',
+  deviceGpu: 'GPU 监控',
+  quotaProvider: '额度来源',
+  quotaInterval: '额度刷新间隔',
+  widgetOrder: '插件顺序',
+  widgetRight: '右侧插件',
   city: '城市',
   playerPath: '默认播放器',
   lockLayout: '锁定布局',

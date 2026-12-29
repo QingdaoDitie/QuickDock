@@ -3,6 +3,12 @@ import { validateDraft } from '../../shared/model'
 import { validatePrefs } from '../../shared/prefs'
 import type { Item, Prefs } from '../../shared/contracts'
 export class Unsupported extends Error {}
+// Older partial profiles inherited device=true. Keep explicitly stored values, including
+// malformed ones, for validation. A new profile without settings uses the current defaults.
+export function validateStoredPrefs(settings: unknown) {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw Error('设置格式错误')
+  return validatePrefs('widgetRight' in settings ? settings : { device: true, ...settings })
+}
 export function decode(text: string) {
   const data = JSON.parse(text.replace(/^\uFEFF/, ''))
   if (typeof data?.Version === 'number' && data.Version > 1)
@@ -29,7 +35,8 @@ export function decode(text: string) {
     }),
     true,
   )
-  return { items, repaired, prefs: data.Settings ? validatePrefs(data.Settings) : undefined }
+  const prefs = data.Settings === undefined ? undefined : validateStoredPrefs(data.Settings)
+  return { items, repaired, prefs }
 }
 export function encode(items: Item[], prefs?: Prefs) {
   return JSON.stringify(

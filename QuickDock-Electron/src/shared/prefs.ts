@@ -1,7 +1,8 @@
 import type { Prefs, Tool } from './contracts'
 import { validId } from './model'
 import { acceleratorProblem, normalizeAccelerator } from './shortcuts'
-export const widgetKinds = ['weather', 'device', 'music', 'quota'] as const
+import { normalizeWidgetRight, pluginKinds, pluginOrder } from './plugins'
+export const widgetKinds = pluginKinds
 export const defaults: Prefs = {
   tools: [],
   root: '',
@@ -23,12 +24,16 @@ export const defaults: Prefs = {
   weather: false,
   weatherAlerts: true,
   rainChanges: true,
-  device: true,
+  device: false,
+  deviceGpu: true,
   music: false,
   onlineLyrics: false,
   quota: false,
+  quotaProvider: 'auto',
+  quotaInterval: 2,
   showSearch: true,
   showAdd: true,
+  showTools: true,
   city: '北京',
   lat: 39.9,
   lon: 116.4,
@@ -45,20 +50,14 @@ export const defaults: Prefs = {
   playerPath: '',
   scanExclude: '',
   widgetOrder: widgetKinds.join(','),
+  widgetRight: '',
   compactWidgets: false,
   alwaysShowLabels: false,
   largeTargets: false,
   hoverStrength: 'light',
 }
 // Any stored value becomes a complete permutation, so unknown or missing kinds cannot break rendering.
-export function widgetOrder(value: unknown) {
-  const parts = typeof value === 'string' ? value.toLowerCase().split(',') : []
-  // Saved order first (duplicates dropped), then anything missing in the default order.
-  const saved = [...new Set(parts.map((p) => p.trim()))].filter((p) =>
-    (widgetKinds as readonly string[]).includes(p),
-  )
-  return [...saved, ...widgetKinds.filter((k) => !saved.includes(k))].join(',')
-}
+export const widgetOrder = pluginOrder
 export function validatePrefs(input: unknown): Prefs {
   if (!input || typeof input !== 'object') throw Error('设置格式错误')
   const p = { ...defaults }
@@ -73,6 +72,7 @@ export function validatePrefs(input: unknown): Prefs {
     lat: [-90, 90],
     lon: [-180, 180],
     interval: [5, 180],
+    quotaInterval: [1, 30],
     toolsSize: [18, 40],
     showMs: [0, 1000],
     hideMs: [0, 1000],
@@ -103,7 +103,9 @@ export function validatePrefs(input: unknown): Prefs {
   if (!['openmeteo', 'xiaomi'].includes(p.weatherSource)) throw Error('天气来源无效')
   if (!['light', 'strong'].includes(p.hoverStrength)) throw Error('悬停放大档位无效')
   if (p.playerPath && !/^[a-z]:[\\/][^\0]+\.exe$/i.test(p.playerPath)) throw Error('播放器路径无效')
+  if (!['auto', 'Codex', 'Claude'].includes(p.quotaProvider)) throw Error('额度来源无效')
   p.widgetOrder = widgetOrder(p.widgetOrder)
+  p.widgetRight = normalizeWidgetRight(p.widgetRight, p.widgetOrder)
   if (!/^[\w:.-]{0,120}$/.test(p.locationKey)) throw Error('天气地点编号无效')
   if (!/^#[a-f0-9]{6}$/i.test(p.color)) throw Error('颜色无效')
   const validIcon = (path: unknown) =>

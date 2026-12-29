@@ -24,6 +24,7 @@ const api: QuickDockAPI = {
     ),
   snapshot: () => ipcRenderer.invoke('qd:snapshot'),
   save: (input) => ipcRenderer.invoke('qd:save', input),
+  savePluginLayout: (input) => ipcRenderer.invoke('qd:savePluginLayout', input),
   launch: (id) => ipcRenderer.invoke('qd:launch', id),
   edit: (mode, options) => ipcRenderer.invoke('qd:edit', mode, options),
   showInFolder: (path) => ipcRenderer.invoke('qd:showInFolder', path),

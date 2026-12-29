@@ -57,6 +57,7 @@ const garbage = [
   ['setDraftState', [{ dirty: 'true', saving: false }]],
   ['panel', [10]],
   ['reorderTools', [null]],
+  ['savePluginLayout', [null]],
   ['tool', [null]],
   ['tool', [['t1']]],
   ['media', ['next']],
@@ -95,7 +96,7 @@ async function run() {
       await until(() => fs.existsSync(path.join(h.profile, 'quickdock.sqlite')), '配置迁移完成')
       const before = h.readProfile()
       // Everything the editor may not call.
-      const dockOnly = ['panel', 'media', 'edit', 'reorderTools', 'tileAction', 'widgetRetry']
+      const dockOnly = ['panel', 'media', 'edit', 'reorderTools', 'savePluginLayout', 'tileAction', 'widgetRetry']
       for (const method of dockOnly) {
         const r = await h.js(editor, `window.quickDock[${JSON.stringify(method)}]('x')`)
         assert.equal(r.ok, false, method)

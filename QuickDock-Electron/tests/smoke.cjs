@@ -53,7 +53,7 @@ const run = async () => {
   dock.setIgnoreMouseEvents(true)
   const exec = (s) => dock.webContents.executeJavaScript(s)
   if (onlyWeather) {
-    await exec("document.querySelector('button[title=天气预报]').click()")
+    await exec("document.querySelector('[data-widget=weather]').click()")
     for (let i = 0; i < 45; i++) {
       await sleep(500)
       if (await exec("!!document.querySelector('.days')")) break
@@ -71,11 +71,8 @@ const run = async () => {
   )
   assert.ok(results.stripInset <= 10)
   for (const name of ['tools', 'device', 'music', 'quota', 'weather']) {
-    await exec(
-      "document.querySelectorAll('header>button')[" +
-        { weather: 0, device: 1, music: 2, quota: 3, tools: 4 }[name] +
-        '].click()',
-    )
+    const selector = name === 'tools' ? 'header button[title=工具]' : `header [data-widget=${name}]`
+    await exec(`document.querySelector(${JSON.stringify(selector)}).click()`)
     await sleep(name === 'weather' ? 3500 : 850)
     results[name] = await exec(
       "({height:innerHeight,content:document.querySelector('section')?.offsetHeight,count:document.querySelectorAll('section button').length,hasData:!!document.querySelector('section .days, section progress, section .song, section .tile')})",
@@ -168,7 +165,7 @@ const run = async () => {
     if (name === 'device') assert.ok(results.device.hasData)
     assert.ok(results[name].height >= results[name].content + 68, name + ' panel clipped')
   }
-  await exec("document.querySelector('header button').click()")
+  await exec("document.querySelector('header [data-widget=weather]').click()")
   await sleep(700)
   assert.ok(
     await exec("innerHeight<90 && !document.querySelector('section')"),

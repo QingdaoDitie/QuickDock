@@ -1,7 +1,7 @@
 // P38 tile context menu, P25 lock layout, P53 widget order/compact, P13 widget retry,
 // P52 labels/large targets/hover strength, P45 follow-system/light/dark Dock appearance.
 // Run after electron-vite build: pnpm exec electron tests/dock-tiles.cjs
-const { app, clipboard, shell, Tray, nativeTheme, nativeImage, ipcMain } = require('electron')
+const { app, clipboard, shell, Tray, nativeTheme, nativeImage, ipcMain, net } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
@@ -23,6 +23,8 @@ function disk(h) {
 }
 
 async function main() {
+  // This suite needs a weather tile, but no requests to a weather service.
+  net.fetch = async () => { throw Error('offline window test') }
   // Never touch the real clipboard, Explorer windows or tray placement of the user.
   const written = []
   clipboard.writeText = (text) => {

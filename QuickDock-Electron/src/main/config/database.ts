@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import type { Snapshot } from '../../shared/contracts'
 import { validateDraft } from '../../shared/model'
-import { defaults, validatePrefs } from '../../shared/prefs'
-import { Unsupported } from './codec'
+import { defaults } from '../../shared/prefs'
+import { Unsupported, validateStoredPrefs } from './codec'
 
 const applicationId = 0x51444f43
 // 1: initial SQLite layout. 2: entries gain aliases, tags and shortcut.
@@ -89,7 +89,7 @@ export function readDatabase(db: DatabaseSync): Snapshot {
       fields[key] = row.value === 1
     } else fields[key] = row.value
   }
-  const prefs = validatePrefs({ ...fields, tools })
+  const prefs = validateStoredPrefs({ ...fields, tools })
   return { revision, items, prefs, checks: {} }
 }
 

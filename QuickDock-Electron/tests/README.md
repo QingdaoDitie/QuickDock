@@ -23,7 +23,8 @@
 | `search-editor.cjs` | P08/P29/P30/P34/P35 搜索及保存后基线：中文、全拼、首字母（含多音字）、别名命中，同名来源与路径尾部，标签芯片与 `#标签` 语法，复制/目录/编辑快捷操作与返回原搜索位置，独立搜索热键录制、冲突探测、保存注册与清除注销；改名/新增/标签/工具启停/删除保存后搜索刷新、结果 ID 与路径核对、`savedPrefs` 原值基线刷新、保存失败/冲突不刷新、未保存导入不改基线 | `pnpm build`、桌面会话；不联网 | 无（`shell.showItemInFolder` 与 `qd:launch`/`qd:tool` 启动 IPC 用替身，不打开资源管理器、不启动真实程序） | **是（短暂）**。真实注册 `CommandOrControl+Alt+F11` 等冷门组合键，结束时注销；剪贴板写入用替身；导入对话框指向临时 JSON | `h.finish()` 尽力删除临时目录，结束时注销快捷键 | P05、P08、P29、P30、P34、P35 |
 | `dock-tiles.cjs` | P13/P25/P38/P45/P52/P53 Dock：入口右键菜单五项、锁定布局确认、组件排序与紧凑、组件独立重试、常显标签/更大点击区/明显悬停、深浅与跟随系统切换；编辑器未开与已开两种移除路径 | `pnpm build`、桌面会话；不联网 | 无（`shell.showItemInFolder` 用替身） | 会创建临时托盘图标；剪贴板写入用替身；不注册全局快捷键 | `h.finish()` 尽力删除临时目录并注销可能残留的全局快捷键 | P13、P25、P38、P45、P52、P53 |
 | `toast-recycle.cjs` | F07 提示窗生命周期：3 秒隐藏、闲置回收窗口销毁、连续提示复用同一窗口且旧定时器不误关新提示、回收后再次提示可重建（用 `QD_TOAST_IDLE_MS=1500` 缩短等待） | `pnpm build`、桌面会话；不联网 | 无 | 否 | `h.finish()` 尽力删除临时目录 | F07 |
-| `widgets-channel.cjs` | E01/E05/E06/P13 组件通道计数与去重：组件全关时不重发，隐藏时 4 秒内 `qd:widgets` 推送为 0 且重试返回 `DENIED`，重显补发，组件独立重试不重建 Dock | `pnpm build`、桌面会话；不联网 | 设备组件开启时主进程可能短暂启动 `out/native/DockMedia.exe`（随退出结束） | 创建临时托盘图标；不注册全局快捷键 | `h.finish()` 尽力删除临时目录 | E01、E05、E06、P13 |
+| `widgets-channel.cjs` | 首次启动插件全关、隐藏时停止推送与重试、重显补发、独立刷新。操作插件管理页验证预览、位置、GPU 开关、额度偏好、隐藏工具箱和全部关闭 | `pnpm build`、桌面会话；不联网 | 设备插件开启时主进程可能短暂启动 `out/native/DockMedia.exe`（随退出结束） | 创建临时托盘图标；不注册全局快捷键 | `h.finish()` 尽力删除临时目录 | E01、E05、E06、P13 |
+| `plugin-layout.cjs` | 旧布局迁移、跨应用区移动、SQLite 持久化、保存冲突、权限、草稿保护与布局锁定 | `pnpm build`、桌面会话；不联网 | 设备插件可能启动 `DockMedia.exe` | 临时托盘图标 | `h.finish()` 尽力删除临时目录 | 插件布局 |
 | `shortcut-conflicts.cjs` | P09/P24/P35 全局快捷键：外部占用与内部冲突即时提示、唤出键失败回退上次有效绑定；单入口热键冲突提示、删除入口或取消绑定后释放；独立搜索热键打开搜索而不唤出 Dock | `pnpm build`、桌面会话；不联网 | 无 | **是（短暂）**。包装并真实调用 `globalShortcut.register/unregister`，使用 `Ctrl+Alt+F12`、`Ctrl+Shift+F12` 等组合；退出前 `unregisterAll` | `h.finish()` 尽力删除临时目录，退出前注销本进程全部全局快捷键 | P09、P24、P35 |
 | `drag.cjs` | 用调试协议模拟把一个真实 `.lnk` 拖到 Dock，断言只保存一条且目标、类型正确 | `pnpm build`、桌面会话；不联网 | 无（组件全关） | 否。`--preview` 显示 Dock 直到退出 | 不清理，`QuickDock-drop-*` 残留 | K01、K02 |
 | `icon.cjs` | 三个受控快捷方式（系统图标、自带图标、失效目标）的图标尺寸与状态。设置 `QUICKDOCK_TEST_LINK` 可追加一个真实快捷方式并输出预览图 | `pnpm build`、桌面会话；不联网 | 无 | 追加的真实快捷方式只读取图标 | 不清理，`QuickDock-icon-*` 残留 | K08、K10 |
@@ -66,7 +67,7 @@
 tests/editor-close.cjs      tests/quit-guard.cjs       tests/editor-save.cjs
 tests/ipc-contract.cjs      tests/search-editor.cjs    tests/dock-tiles.cjs
 tests/editor-tools.cjs      tests/toast-recycle.cjs    tests/widgets-channel.cjs
-tests/shortcut-conflicts.cjs
+tests/plugin-layout.cjs     tests/shortcut-conflicts.cjs
 ```
 
 ```powershell

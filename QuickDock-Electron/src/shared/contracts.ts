@@ -39,11 +39,15 @@ export type Prefs = {
   weatherAlerts: boolean
   rainChanges: boolean
   device: boolean
+  deviceGpu: boolean
   music: boolean
   onlineLyrics: boolean
   quota: boolean
+  quotaProvider: 'auto' | 'Codex' | 'Claude'
+  quotaInterval: number
   showSearch: boolean
   showAdd: boolean
+  showTools: boolean
   city: string
   lat: number
   lon: number
@@ -60,6 +64,7 @@ export type Prefs = {
   playerPath: string
   scanExclude: string
   widgetOrder: string
+  widgetRight: string
   compactWidgets: boolean
   alwaysShowLabels: boolean
   largeTargets: boolean
@@ -147,6 +152,7 @@ export interface QuickDockAPI {
   update(action: 'status' | 'check' | 'download' | 'install' | 'releases', draft?: DraftToken): Promise<Result<UpdateState>>
   snapshot(): Promise<Result<Snapshot>>
   save(input: { revision: number; items: Item[]; prefs?: Prefs }): Promise<Result<Snapshot>>
+  savePluginLayout(input: { revision: number; widgetOrder: string; widgetRight: string }): Promise<Result<Snapshot>>
   launch(id: string): Promise<Result<null>>
   edit(mode: EditorMode, options?: EditorRequest): Promise<Result<null>>
   showInFolder(path: string): Promise<Result<null>>

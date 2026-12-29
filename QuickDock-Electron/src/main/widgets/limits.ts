@@ -32,9 +32,11 @@ export function periods(provider: string, values: Record<string, WindowLimit>): 
   return result
 }
 const local = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
-async function codex(): Promise<Limits> {
+async function codex(signal?: AbortSignal): Promise<Limits> {
+  if (signal?.aborted) return []
   const base = join(local, 'OpenAI', 'Codex', 'bin')
-  const paths = await readdir(base, { recursive: true })
+  const paths = await readdir(base, { recursive: true }).catch(() => [])
+  if (signal?.aborted) return []
   const path = paths
     .filter((x) => /(^|[\\/])codex\.exe$/i.test(x))
     .sort()
@@ -52,17 +54,21 @@ async function codex(): Promise<Limits> {
       if (closed) return
       closed = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
       lines.close()
       child.stdin.end()
       child.kill()
       resolve(out)
     }
+    const onAbort = () => finish()
     const timer = setTimeout(() => finish(), 12000)
+    signal?.addEventListener('abort', onAbort, { once: true })
     child.on('error', () => finish())
     child.stdin.on('error', () => finish())
     child.once('exit', () => finish())
     const send = (msg: unknown) => child.stdin.write(JSON.stringify(msg) + '\n')
     lines.on('line', (line) => {
+      if (signal?.aborted) return
       try {
         const msg = JSON.parse(line)
         if (msg.id === 1 && msg.result) {
@@ -76,16 +82,23 @@ async function codex(): Promise<Limits> {
         finish()
       }
     })
-    send({
-      id: 1,
-      method: 'initialize',
-      params: { clientInfo: { name: 'quickdock', version: app.getVersion() } },
-    })
+    if (signal?.aborted) finish()
+    else
+      send({
+        id: 1,
+        method: 'initialize',
+        params: { clientInfo: { name: 'quickdock', version: app.getVersion() } },
+      })
   })
 }
-export async function limits() {
-  const claude = readFile(join(local, 'QuickDock', 'claude-quota.json'), 'utf8').then((raw) =>
-    periods('Claude', JSON.parse(raw)),
-  )
-  return (await Promise.all([codex().catch(() => []), claude.catch(() => [])])).flat()
+export async function limits(signal?: AbortSignal, provider: 'auto' | 'Codex' | 'Claude' = 'auto') {
+  const claude =
+    provider === 'Codex'
+      ? Promise.resolve([])
+      : readFile(join(local, 'QuickDock', 'claude-quota.json'), 'utf8').then((raw) =>
+          periods('Claude', JSON.parse(raw)),
+        )
+  const codexRows = provider === 'Claude' ? Promise.resolve([]) : codex(signal).catch(() => [])
+  const rows = (await Promise.all([codexRows, claude.catch(() => [])])).flat()
+  return signal?.aborted ? [] : rows
 }

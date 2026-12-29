@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, watch, computed, nextTick } from 'vue'
-import { mergeTools, toolKey, widgetOrder } from '../../../shared/prefs'
-import { widgetLabel, splitRules } from '../../../shared/draftTools'
+import { mergeTools, toolKey } from '../../../shared/prefs'
+import { splitRules } from '../../../shared/draftTools'
+import { movePlugin, pluginKinds, pluginRegistry, pluginsOnSide } from '../../../shared/plugins'
+import type { PluginPreferenceField, PluginSide } from '../../../shared/plugins'
 import type { DraftToken, Prefs, Tool, City, WidgetKind } from '../../../shared/contracts'
 import Updates from './Updates.vue'
+import DockPreview from './DockPreview.vue'
 import Level from './Level.vue'
 import ShortcutInput from './ShortcutInput.vue'
 import { themes } from '../theme'
@@ -14,7 +17,6 @@ import {
   Check,
   Search,
   Plus,
-  Settings,
   CloudSun,
   Wrench,
   Cpu,
@@ -64,14 +66,15 @@ const query = ref('')
 const results = ref<City[]>([])
 const searching = ref(false)
 const drag = ref(-1)
-const toggles = {
+const barToggles = {
+  showTools: ['工具箱', Wrench],
   showSearch: ['快速搜索', Search],
   showAdd: ['添加入口', Plus],
-  weather: ['天气预报', CloudSun],
-  device: ['设备状态', Cpu],
-  music: ['系统媒体', Music],
-  quota: ['AI 额度', ChartPie],
 } as const
+const pluginIcons = { weather: CloudSun, device: Cpu, music: Music, quota: ChartPie } as const
+const pluginSides: readonly PluginSide[] = ['left', 'right']
+const sideNames: Record<PluginSide, string> = { left: '应用左侧', right: '应用右侧' }
+const sidePlugins = (side: PluginSide) => pluginsOnSide(p.value, side)
 let searchId = 0
 watch(
   () => [p.value.weatherSource, query.value],
@@ -191,13 +194,24 @@ async function testPlayer() {
     playerBusy.value = false
   }
 }
-// P53: the order is a complete permutation; disabled components take no space in the Dock.
-const order = computed(() => widgetOrder(p.value.widgetOrder).split(',') as WidgetKind[])
-function moveWidget(i: number, dir: -1 | 1) {
-  const next = order.value.slice()
-  const [kind] = next.splice(i, 1)
-  next.splice(i + dir, 0, kind)
-  p.value.widgetOrder = next.join(',')
+// Both sides list disabled plugins too, so layout can be arranged before enabling.
+function setPluginSide(kind: WidgetKind, side: PluginSide) {
+  if (!pluginsOnSide(p.value, side).includes(kind)) movePlugin(p.value, kind, side)
+}
+function shiftPlugin(side: PluginSide, index: number, delta: -1 | 1) {
+  const list = pluginsOnSide(p.value, side)
+  const target = index + delta
+  if (target < 0 || target >= list.length) return
+  movePlugin(p.value, list[index], side, delta < 0 ? list[target] : list[target + 1])
+}
+function disableAllPlugins() {
+  for (const kind of pluginKinds) p.value[kind] = false
+}
+function onPluginNumber(field: Extract<PluginPreferenceField, { kind: 'number' }>, event: Event) {
+  const input = event.target as HTMLInputElement
+  if (Number.isFinite(input.valueAsNumber))
+    p.value[field.key] = Math.max(field.min, Math.min(field.max, Math.round(input.valueAsNumber)))
+  input.value = String(p.value[field.key])
 }
 const shortcutProbes = ref<Record<string, string>>({})
 function probeProblem(id: string, text: string) {
@@ -330,22 +344,7 @@ function setMode(index: number) {
               <i><Check v-if="p.theme === key" /></i>{{ theme.name }}
             </button>
           </div>
-          <div class="preview" aria-label="Dock 外观预览">
-            <div :style="{ gap: p.gap + 'px', '--preview-alpha': p.opacity }">
-              <CloudSun v-if="p.weather" class="accent" />
-              <img
-                v-for="(src, key) in Object.values(icons).filter(Boolean).slice(0, 4)"
-                :key="key"
-                :src="src"
-                :width="p.size"
-                :height="p.size"
-                alt=""
-              />
-              <Wrench class="accent" /><Search v-if="p.showSearch" /><Plus
-                v-if="p.showAdd"
-              /><Settings />
-            </div>
-          </div>
+          <DockPreview :prefs="p" :icons="icons" :plugins="pluginIcons" />
         </div>
         <div class="card">
           <Level
@@ -381,46 +380,134 @@ function setMode(index: number) {
         </div>
       </template>
       <template v-if="group === 'widgets'">
-        <h2>Dock 栏入口</h2>
+        <div class="heading">
+          <h2>插件管理</h2>
+          <button
+            type="button"
+            class="disable-all"
+            data-action="disable-all-plugins"
+            :disabled="pluginKinds.every((kind) => !p[kind])"
+            @click="disableAllPlugins"
+          >
+            全部关闭
+          </button>
+        </div>
+        <DockPreview :prefs="p" :icons="icons" :plugins="pluginIcons" />
         <div class="card">
-          <label class="setting-line" v-for="([name, icon], key) in toggles" :key="key">
+          <h3>主栏按钮</h3>
+          <label class="setting-line" v-for="([name, icon], key) in barToggles" :key="key">
             <component :is="icon" :size="19" />{{ name
             }}<input type="checkbox" v-model="p[key]" :name="key" />
           </label>
-        </div>
-        <div class="card">
-          <h3>组件顺序与密度</h3>
-          <div class="order" role="group" aria-label="组件顺序">
-            <span v-for="(kind, i) in order" :key="kind" class="order-item" :data-widget="kind">
-              {{ widgetLabel(kind) }}
-              <button type="button" :title="widgetLabel(kind) + ' 上移'" :aria-label="widgetLabel(kind) + ' 上移'" :disabled="i === 0" @click="moveWidget(i, -1)"><ArrowUp /></button>
-              <button type="button" :title="widgetLabel(kind) + ' 下移'" :aria-label="widgetLabel(kind) + ' 下移'" :disabled="i === order.length - 1" @click="moveWidget(i, 1)"><ArrowDown /></button>
-            </span>
-          </div>
-          <p>从左到右排列；关闭的组件不占位置，顺序在保存后保留。</p>
-          <label class="setting-line" title="天气、设备、额度只显示图标，悬停查看数值">
-            <span>组件紧凑显示</span>
+          <label class="setting-line" title="插件在栏上只显示紧凑内容；空间不足时也会自动紧凑">
+            <span>始终紧凑显示插件</span>
             <input name="compactWidgets" type="checkbox" v-model="p.compactWidgets" />
           </label>
+          <p>工具箱、快速搜索和添加入口隐藏后，仍可从托盘右键菜单使用。</p>
         </div>
-        <div class="card" v-if="p.music">
-          <label class="setting-line"
-            >在线同步歌词<input type="checkbox" name="onlineLyrics" v-model="p.onlineLyrics"
-          /></label>
-          <p>
-            优先读取系统音乐文件夹下 Lyrics 目录中的「歌手 -
-            歌名.lrc」。打开后，缺少本地歌词时会发送歌名和歌手到 LRCLIB 匹配。
-          </p>
-          <label class="setting-line"><span>默认播放器</span></label>
-          <div class="row player">
-            <input type="text" v-model="p.playerPath" aria-label="默认播放器路径" placeholder="留空时自动查找 QQ 音乐" />
-            <button type="button" title="选择播放器程序" @click="pickPlayer"><FolderOpen />选择</button>
-            <button type="button" data-action="test-player" :disabled="playerBusy || !p.playerPath" @click="testPlayer"><Check />测试</button>
-            <button type="button" v-if="p.playerPath" title="清除默认播放器" aria-label="清除默认播放器" @click="p.playerPath = ''"><X /></button>
+        <div v-for="side in pluginSides" :key="side" class="plugin-zone" :data-plugin-zone="side">
+          <h3 class="zone-title">{{ sideNames[side] }}</h3>
+          <p v-if="!sidePlugins(side).length" class="empty-zone">暂无插件。在插件卡片上选择“{{ side === 'left' ? '左侧' : '右侧' }}”即可移到这里。</p>
+          <div
+            v-for="(kind, i) in sidePlugins(side)"
+            :key="kind"
+            class="card plugin-card"
+            :class="{ off: !p[kind] }"
+            :data-plugin="kind"
+          >
+            <div class="plugin-head">
+              <component :is="pluginIcons[kind]" :size="20" class="accent" />
+              <span class="plugin-name">
+                {{ pluginRegistry[kind].label }}
+                <small>{{ p[kind] ? '已开启' : '已关闭' }} · {{ sideNames[side] }}</small>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                v-model="p[kind]"
+                :name="kind"
+                :aria-label="pluginRegistry[kind].label + ' 启用'"
+              />
+            </div>
+            <div class="plugin-layout">
+              <div class="segment" role="group" :aria-label="pluginRegistry[kind].label + ' 位置'">
+                <button
+                  v-for="target in pluginSides"
+                  :key="target"
+                  type="button"
+                  :aria-pressed="side === target"
+                  :data-set-side="target"
+                  :data-plugin-kind="kind"
+                  @click="setPluginSide(kind, target)"
+                >
+                  {{ target === 'left' ? '左侧' : '右侧' }}
+                </button>
+              </div>
+              <div class="order-buttons">
+                <button
+                  type="button"
+                  :title="pluginRegistry[kind].label + ' 上移'"
+                  :aria-label="pluginRegistry[kind].label + ' 上移'"
+                  :disabled="i === 0"
+                  @click="shiftPlugin(side, i, -1)"
+                ><ArrowUp /></button>
+                <button
+                  type="button"
+                  :title="pluginRegistry[kind].label + ' 下移'"
+                  :aria-label="pluginRegistry[kind].label + ' 下移'"
+                  :disabled="i === sidePlugins(side).length - 1"
+                  @click="shiftPlugin(side, i, 1)"
+                ><ArrowDown /></button>
+              </div>
+            </div>
+            <div class="plugin-prefs">
+              <label
+                v-for="field in pluginRegistry[kind].preferences"
+                :key="field.key"
+                class="setting-line"
+              >
+                <span>{{ field.label }}<small v-if="field.hint">{{ field.hint }}</small></span>
+                <input
+                  v-if="field.kind === 'switch'"
+                  type="checkbox"
+                  :name="field.key"
+                  v-model="p[field.key]"
+                />
+                <select
+                  v-else-if="field.kind === 'select'"
+                  :name="field.key"
+                  v-model="p[field.key]"
+                >
+                  <option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option>
+                </select>
+                <span v-else class="number-field">
+                  <input
+                    type="number"
+                    :name="field.key"
+                    :min="field.min"
+                    :max="field.max"
+                    :value="Number(p[field.key])"
+                    @change="onPluginNumber(field, $event)"
+                  />
+                  <small v-if="field.unit">{{ field.unit }}</small>
+                </span>
+              </label>
+              <p v-if="kind === 'weather'" class="plugin-hint">{{ pluginRegistry.weather.hint }}</p>
+              <template v-if="kind === 'music' && p.music">
+                <p class="plugin-hint">优先读取系统音乐文件夹下 Lyrics 目录中的「歌手 - 歌名.lrc」；在线歌词缺少本地匹配时才向 LRCLIB 查询。</p>
+                <label class="setting-line"><span>默认播放器</span></label>
+                <div class="row player">
+                  <input type="text" v-model="p.playerPath" aria-label="默认播放器路径" placeholder="留空时自动查找 QQ 音乐" />
+                  <button type="button" title="选择播放器程序" @click="pickPlayer"><FolderOpen />选择</button>
+                  <button type="button" data-action="test-player" :disabled="playerBusy || !p.playerPath" @click="testPlayer"><Check />测试</button>
+                  <button type="button" v-if="p.playerPath" title="清除默认播放器" aria-label="清除默认播放器" @click="p.playerPath = ''"><X /></button>
+                </div>
+                <p class="plugin-hint">“打开播放器”优先使用此路径；路径不可用时会提示，不会自动换成其他程序。</p>
+              </template>
+            </div>
           </div>
-          <p>“打开播放器”优先使用此路径；路径不可用时会提示，不会自动换成其他程序。</p>
         </div>
-        <p>搜索和添加隐藏后，仍可从托盘右键菜单使用。</p>
+        <p>关闭的插件不占主栏位置，仍可调整左右归属和先后顺序；全部修改在保存后生效。</p>
       </template>
       <template v-if="group === 'weather'">
         <h2>天气</h2>
@@ -675,27 +762,83 @@ select {
   font-size: 12px;
   color: var(--onSurfaceVariant);
 }
-.order {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 6px 0 10px;
+.disable-all {
+  padding: 8px 14px;
+  border-radius: 18px;
 }
-.order-item {
+.plugin-zone {
+  display: grid;
+  gap: 10px;
+}
+.zone-title {
+  margin: 4px 0 0;
+  color: var(--onSurfaceVariant);
+  font-size: 13px;
+  font-weight: 600;
+}
+.empty-zone {
+  margin: 0;
+}
+.plugin-card {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.plugin-card.off .plugin-name {
+  color: var(--onSurfaceVariant);
+}
+.plugin-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.plugin-name {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  font-weight: 600;
+}
+.plugin-name small {
+  font-weight: 400;
+  color: var(--onSurfaceVariant);
+  font-size: 11px;
+}
+.plugin-layout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.order-buttons {
+  display: inline-flex;
+  gap: 4px;
+}
+.order-buttons button {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px 6px 4px 12px;
-  border-radius: 16px;
-  background: var(--surfaceContainerHigh);
-  font-size: 13px;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 4px;
+  border-radius: 9px;
 }
-.order-item button {
-  padding: 3px;
-  background: none;
+.order-buttons button:disabled {
+  opacity: 0.35;
 }
-.order-item button:disabled {
-  opacity: 0.3;
+.plugin-prefs {
+  margin-top: 6px;
+}
+.plugin-hint {
+  font-size: 12px;
+}
+.number-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.number-field input {
+  width: 86px;
 }
 .player input {
   flex: 1;

@@ -15,7 +15,7 @@ module.exports = function readProfile(dir) {
         .all()
         .map((row) => [
           row.key,
-          ['showSearch', 'showAdd', 'iconUpscale', 'dark'].includes(row.key)
+          ['showTools', 'showSearch', 'showAdd', 'iconUpscale', 'dark', 'deviceGpu'].includes(row.key)
             ? Boolean(row.value)
             : row.value,
         ]),
